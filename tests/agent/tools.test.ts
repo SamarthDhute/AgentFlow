@@ -5,13 +5,22 @@ import { describe, expect, it } from "vitest";
 import type { AgentContext } from "@/agent/context";
 import type { ToolResult } from "@/agent/result";
 import { buildTaskTools } from "@/agent/tools";
-import type { TaskRow } from "@/db/schema";
+import type { PendingActionRow, TaskRow } from "@/db/schema";
+import type {
+  ConfirmationRepository,
+  CreatePendingActionRecord,
+} from "@/repositories/confirmation.repository";
+import type {
+  ConversationRepository,
+  ConversationWithMessages,
+} from "@/repositories/conversation.repository";
 import type {
   CreateTaskRecord,
   ListTasksRepoFilter,
   TaskRepository,
   UpdateTaskRecord,
 } from "@/repositories/task.repository";
+import { createConfirmationService } from "@/services/confirmation.service";
 import { createTaskService } from "@/services/task.service";
 
 function createInMemoryService() {
@@ -88,7 +97,83 @@ function createInMemoryService() {
     },
   };
 
-  return { service: createTaskService(repo), rows };
+  const service = createTaskService(repo);
+  const pendingRows: PendingActionRow[] = [];
+  const confirmationRepo: ConfirmationRepository = {
+    async create(record: CreatePendingActionRecord): Promise<PendingActionRow> {
+      const row: PendingActionRow = {
+        id: crypto.randomUUID(),
+        userId: record.userId,
+        conversationId: record.conversationId,
+        actionType: record.actionType,
+        payload: record.payload,
+        status: "PENDING",
+        createdAt: record.now,
+        expiresAt: record.expiresAt,
+        resolvedAt: null,
+      };
+      pendingRows.push(row);
+      return row;
+    },
+    async findById(userId: string, id: string): Promise<PendingActionRow | null> {
+      return pendingRows.find((r) => r.id === id && r.userId === userId) ?? null;
+    },
+    async findActivePendingDelete(
+      userId: string,
+      taskId: string,
+      now: Date,
+    ): Promise<PendingActionRow | null> {
+      return (
+        pendingRows.find(
+          (r) =>
+            r.userId === userId &&
+            r.actionType === "DELETE_TASK" &&
+            r.status === "PENDING" &&
+            r.expiresAt.getTime() > now.getTime() &&
+            r.payload.taskId === taskId,
+        ) ?? null
+      );
+    },
+    async markResolvedIfPending(userId, id, status, resolvedAt) {
+      const idx = pendingRows.findIndex(
+        (r) => r.id === id && r.userId === userId && r.status === "PENDING",
+      );
+      if (idx === -1) return null;
+      const updated: PendingActionRow = { ...pendingRows[idx]!, status, resolvedAt };
+      pendingRows[idx] = updated;
+      return updated;
+    },
+  };
+  const noopConversationRepo: ConversationRepository = {
+    async create() {
+      throw new Error("Unused");
+    },
+    async list() {
+      return [];
+    },
+    async findById() {
+      return null;
+    },
+    async findWithMessages(): Promise<ConversationWithMessages | null> {
+      return null;
+    },
+    async rename() {
+      return null;
+    },
+    async delete() {
+      return false;
+    },
+    async appendMessage() {
+      return null;
+    },
+  };
+  const confirmationService = createConfirmationService({
+    confirmationRepo,
+    taskSvc: service,
+    conversationRepo: noopConversationRepo,
+  });
+
+  return { service, rows, confirmationService, pendingRows };
 }
 
 const dummyCtx: AgentContext = {
@@ -174,8 +259,8 @@ describe("Phase 3 Task Tools & Invariants (FR-AGENT-002, 007, FR-TOOL-001..005, 
   });
 
   it("executes all 7 tools against TaskService and never deletes in deleteTask", async () => {
-    const { service, rows } = createInMemoryService();
-    const tools = buildTaskTools(dummyCtx, service);
+    const { service, rows, confirmationService, pendingRows } = createInMemoryService();
+    const tools = buildTaskTools(dummyCtx, service, confirmationService);
 
     const created = (await tools.createTask.execute!(
       { title: "Buy milk", dueDate: "2026-12-17", priority: "HIGH" },
@@ -218,17 +303,40 @@ describe("Phase 3 Task Tools & Invariants (FR-AGENT-002, 007, FR-TOOL-001..005, 
       expect(pending.data.count).toBe(1);
     }
 
-    // deleteTask must return confirmation_required and leave row intact
+    // deleteTask must return confirmation_required and leave row intact; calling twice reuses pending action (FR-SAFE-007)
     const delReq = (await tools.deleteTask.execute!(
       { id: created.data.id },
       execOpts,
-    )) as ToolResult<{ status: string; taskId: string }>;
+    )) as ToolResult<{
+      status: string;
+      confirmationId: string;
+      taskId: string;
+      reused: boolean;
+    }>;
     expect(delReq.ok).toBe(true);
     if (delReq.ok) {
       expect(delReq.data.status).toBe("confirmation_required");
       expect(delReq.data.taskId).toBe(created.data.id);
+      expect(delReq.data.confirmationId).toBeTruthy();
+      expect(delReq.data.reused).toBe(false);
     }
     expect(rows).toHaveLength(1);
+    expect(pendingRows).toHaveLength(1);
+
+    const delReqAgain = (await tools.deleteTask.execute!(
+      { id: created.data.id },
+      execOpts,
+    )) as ToolResult<{
+      status: string;
+      confirmationId: string;
+      reused: boolean;
+    }>;
+    expect(delReqAgain.ok).toBe(true);
+    if (delReqAgain.ok && delReq.ok) {
+      expect(delReqAgain.data.confirmationId).toBe(delReq.data.confirmationId);
+      expect(delReqAgain.data.reused).toBe(true);
+    }
+    expect(pendingRows).toHaveLength(1);
 
     const completed = (await tools.completeTask.execute!(
       { id: created.data.id },
@@ -240,7 +348,11 @@ describe("Phase 3 Task Tools & Invariants (FR-AGENT-002, 007, FR-TOOL-001..005, 
     }
 
     // User isolation: user-b cannot access user-a's task through tools
-    const otherTools = buildTaskTools({ ...dummyCtx, userId: "user-b" }, service);
+    const otherTools = buildTaskTools(
+      { ...dummyCtx, userId: "user-b" },
+      service,
+      confirmationService,
+    );
     const crossRead = (await otherTools.getTaskById.execute!(
       { id: created.data.id },
       execOpts,

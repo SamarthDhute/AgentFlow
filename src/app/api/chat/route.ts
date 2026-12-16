@@ -42,7 +42,7 @@ export const POST = handleRoute(async (request, ctx) => {
   const persistedMessages = toUIMessages(detail.messages);
 
   try {
-    const { result, maxSteps, timeoutSignal } = await runChatAgent({
+    const { result, maxSteps, timeoutSignal, toolLogs } = await runChatAgent({
       userId,
       conversationId: conversation.id,
       messages: persistedMessages,
@@ -55,13 +55,26 @@ export const POST = handleRoute(async (request, ctx) => {
       originalMessages: persistedMessages,
       timeoutSignal,
       clientAbortSignal: request.signal,
-      onAssistantFinish: async (responseMessage) => {
-        await conversationService.appendMessage(
-          userId,
-          conversation.id,
-          "assistant",
-          responseMessage.parts,
-        );
+      toolLogs,
+      onAssistantFinish: async (responseMessage, meta) => {
+        let savedMessageId: string | null = null;
+        if (responseMessage.parts.length > 0) {
+          const saved = await conversationService.appendMessage(
+            userId,
+            conversation.id,
+            "assistant",
+            responseMessage.parts,
+          );
+          savedMessageId = saved.id;
+        }
+        if (meta.toolLogs.length > 0) {
+          await conversationService.recordToolCallLogs(
+            userId,
+            conversation.id,
+            savedMessageId,
+            meta.toolLogs,
+          );
+        }
       },
     });
   } catch (error) {

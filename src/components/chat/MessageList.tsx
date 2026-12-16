@@ -1,13 +1,79 @@
 "use client";
 
 import { getToolOrDynamicToolName, isToolUIPart, type UIMessage } from "ai";
+import { ConfirmationCard, type ConfirmationCardStatus } from "./ConfirmationCard";
 import { ToolCallCard } from "./ToolCallCard";
+
+type ResolvedConfirmationOutcome = Exclude<ConfirmationCardStatus, "PENDING">;
 
 interface MessageListProps {
   messages: UIMessage[];
   isBusy: boolean;
   wasStopped?: boolean;
   onSuggestionClick?: (prompt: string) => void;
+  onConfirmationResolved?: (outcome: ResolvedConfirmationOutcome) => void;
+}
+
+const CONFIRMATION_REF_PATTERN = /\b(Confirmed|Cancelled|Expired):[\s\S]*?\[ref:([0-9a-f-]+)\]/gi;
+const INTERNAL_REF_SUFFIX = /\s*\[ref:[0-9a-f-]+\]/gi;
+
+function extractConfirmationOutcomes(
+  messages: ReadonlyArray<UIMessage>,
+): Map<string, ResolvedConfirmationOutcome> {
+  const outcomes = new Map<string, ResolvedConfirmationOutcome>();
+
+  for (const msg of messages) {
+    if (msg.role !== "assistant") continue;
+    for (const part of msg.parts) {
+      if (part.type !== "text") continue;
+      CONFIRMATION_REF_PATTERN.lastIndex = 0;
+      let match: RegExpExecArray | null = CONFIRMATION_REF_PATTERN.exec(part.text);
+      while (match) {
+        const keyword = match[1]?.toUpperCase();
+        const confirmationId = match[2];
+        if (
+          confirmationId &&
+          (keyword === "CONFIRMED" || keyword === "CANCELLED" || keyword === "EXPIRED")
+        ) {
+          outcomes.set(confirmationId, keyword);
+        }
+        match = CONFIRMATION_REF_PATTERN.exec(part.text);
+      }
+    }
+  }
+
+  return outcomes;
+}
+
+interface DeleteConfirmationPayload {
+  confirmationId: string;
+  title: string;
+  summary?: string;
+  expiresAt?: string;
+}
+
+function getDeleteConfirmationPayload(
+  toolName: string,
+  part: unknown,
+): DeleteConfirmationPayload | null {
+  if (toolName !== "deleteTask" || !part || typeof part !== "object") return null;
+  const typed = part as { state?: string; output?: unknown };
+  if (typed.state !== "output-available" || !typed.output || typeof typed.output !== "object") {
+    return null;
+  }
+  const envelope = typed.output as { ok?: boolean; data?: Record<string, unknown> };
+  if (envelope.ok !== true || !envelope.data) return null;
+  if (envelope.data.status !== "confirmation_required") return null;
+  if (typeof envelope.data.confirmationId !== "string" || typeof envelope.data.title !== "string") {
+    return null;
+  }
+
+  return {
+    confirmationId: envelope.data.confirmationId,
+    title: envelope.data.title,
+    summary: typeof envelope.data.summary === "string" ? envelope.data.summary : undefined,
+    expiresAt: typeof envelope.data.expiresAt === "string" ? envelope.data.expiresAt : undefined,
+  };
 }
 
 const SAMPLE_PROMPTS = [
@@ -21,7 +87,9 @@ export function MessageList({
   isBusy,
   wasStopped = false,
   onSuggestionClick,
+  onConfirmationResolved,
 }: MessageListProps) {
+  const confirmationOutcomes = extractConfirmationOutcomes(messages);
   if (messages.length === 0) {
     return (
       <div className="flex flex-1 flex-col justify-center gap-3 p-4 text-center">
@@ -78,22 +146,34 @@ export function MessageList({
             <div className="space-y-1.5">
               {message.parts.map((part, index) => {
                 if (part.type === "text") {
-                  if (!part.text) return null;
+                  const displayText = part.text.replace(INTERNAL_REF_SUFFIX, "");
+                  if (!displayText) return null;
                   return (
                     <div key={`${message.id}-text-${index}`} className="whitespace-pre-wrap break-words">
-                      {part.text}
+                      {displayText}
                     </div>
                   );
                 }
 
                 if (isToolUIPart(part)) {
                   const toolName = getToolOrDynamicToolName(part);
+                  const deleteConfirmation = getDeleteConfirmationPayload(toolName, part);
                   return (
-                    <ToolCallCard
-                      key={`${message.id}-tool-${part.toolCallId}`}
-                      toolName={toolName}
-                      part={part}
-                    />
+                    <div key={`${message.id}-tool-${part.toolCallId}`}>
+                      <ToolCallCard toolName={toolName} part={part} />
+                      {deleteConfirmation ? (
+                        <ConfirmationCard
+                          confirmationId={deleteConfirmation.confirmationId}
+                          title={deleteConfirmation.title}
+                          summary={deleteConfirmation.summary}
+                          expiresAt={deleteConfirmation.expiresAt}
+                          resolvedOutcome={confirmationOutcomes.get(
+                            deleteConfirmation.confirmationId,
+                          )}
+                          onResolved={onConfirmationResolved}
+                        />
+                      ) : null}
+                    </div>
                   );
                 }
 

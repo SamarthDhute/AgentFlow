@@ -283,7 +283,7 @@ Validated at startup in `lib/env.ts` (Zod). Names are listed in `.env.example`. 
 | DATABASE_URL_MIGRATE | Direct connection string used only for migrations |
 | DATABASE_URL_TEST | Test database (see SRS decision D-8) |
 | AI_PROVIDER | `google`, `anthropic`, or `openai` |
-| AI_MODEL | Model id string (default dev: `gemini-3.8-flash`) |
+| AI_MODEL | Model id string (default dev: `gemini-3.5-flash-lite`) |
 | GOOGLE_GENERATIVE_AI_API_KEY / GEMINI_API_KEY / ANTHROPIC_API_KEY / OPENAI_API_KEY | Needed for the chosen provider only |
 | APP_TIMEZONE | IANA timezone used in prompts and date display (default `Asia/Kolkata`) |
 | MAX_AGENT_STEPS, MAX_HISTORY_MESSAGES, MAX_OUTPUT_TOKENS | Limits |
@@ -316,6 +316,7 @@ Validated at startup in `lib/env.ts` (Zod). Names are listed in `.env.example`. 
 | 9 | v1 is web only | Keeps scope small; Android is a later release |
 | 10 | Duplicate protection inside `TaskService.create` (60-second window) | Protects both the UI and the agent from double creates |
 | 11 | Date-only due dates are 11:59 PM; times shown in 12-hour format | Task due today is not overdue until the day ends |
+| 12 | Keep custom `pending_actions` over AI SDK `needsApproval` | Evaluated AI SDK v7 `needsApproval` tool-approval flow: `needsApproval` stores approval state inside client/chat message parts across tool turns, whereas `pending_actions` gives PostgreSQL-backed 10-minute TTL expiry (`CONFLICT`), single-use atomic resolution, user-ownership enforcement, duplicate pending-action reuse (`FR-SAFE-007`), and out-of-band REST resolution (`POST /api/confirmations/:id/confirm` & `/cancel`) across reloads and independent of SDK upgrades |
 
 ## 13. Evolution path
 

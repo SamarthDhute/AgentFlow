@@ -2,28 +2,38 @@ import { tool } from "ai";
 import { z } from "zod";
 import type { AgentContext } from "@/agent/context";
 import { ok, toToolError } from "@/agent/result";
-import type { TaskService } from "@/services/task.service";
+import { confirmationService, type ConfirmationService } from "@/services/confirmation.service";
 import { taskIdSchema } from "@/validation/task.schema";
 
 const deleteTaskInputSchema = z.object({
   id: taskIdSchema.describe("UUID of the task the user wants to delete."),
 });
 
-export function makeDeleteTaskTool(ctx: AgentContext, service: TaskService) {
+export function makeDeleteTaskTool(
+  ctx: AgentContext,
+  service: ConfirmationService = confirmationService,
+) {
   return tool({
     description:
-      "Request deletion of a task by id. This NEVER deletes the task immediately; it verifies the task exists and returns a confirmation_required status so the user can explicitly confirm.",
+      "Request deletion of a task by id. This NEVER deletes the task immediately; it creates or reuses a pending confirmation action (expiring in 10 minutes) so the user can explicitly Confirm or Cancel.",
     inputSchema: deleteTaskInputSchema,
     execute: async (input) => {
       try {
         const valid = deleteTaskInputSchema.parse(input);
-        const task = await service.getById(ctx.userId, valid.id);
-        // Phase 3 returns confirmation_required without deleting; full pending_actions flow arrives in Phase 6.
+        const { confirmation, reused } = await service.requestDeleteTask(
+          ctx.userId,
+          valid.id,
+          ctx.conversationId ?? null,
+        );
+
         return ok({
           status: "confirmation_required" as const,
-          taskId: task.id,
-          title: task.title,
-          summary: `Confirmation required to delete task "${task.title}". Nothing has been deleted yet.`,
+          confirmationId: confirmation.id,
+          taskId: confirmation.taskId,
+          title: confirmation.title,
+          expiresAt: confirmation.expiresAt,
+          reused,
+          summary: `Confirmation required to delete task "${confirmation.title}". Nothing has been deleted yet.`,
         });
       } catch (error) {
         return toToolError(error);

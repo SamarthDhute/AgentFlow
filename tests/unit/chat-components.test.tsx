@@ -3,9 +3,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import type { UIMessage } from "ai";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatPanel } from "@/components/chat/ChatPanel";
+import { ConfirmationCard } from "@/components/chat/ConfirmationCard";
 import { ConversationSidebar } from "@/components/chat/ConversationSidebar";
 import { MessageList } from "@/components/chat/MessageList";
 import { ToolCallCard, type AnyToolUIPart } from "@/components/chat/ToolCallCard";
+import { TracePanel } from "@/components/chat/TracePanel";
 
 const mockMutate = vi.fn();
 const mockRegenerate = vi.fn();
@@ -244,5 +246,75 @@ describe("Chat UI & ConversationSidebar components (FR-CHAT-002, 003, 005, 006, 
 
     fireEvent.click(screen.getByRole("button", { name: "Delete Conversation" }));
     await waitFor(() => expect(onDelete).toHaveBeenCalledWith("c1"));
+  });
+
+  it("renders ConfirmationCard Confirm/Cancel actions and updates on confirm (FR-CHAT-007)", async () => {
+    const confirmId = "11111111-1111-4111-8111-111111111111";
+    const onResolved = vi.fn();
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          confirmation: {
+            id: confirmId,
+            status: "CONFIRMED",
+            taskId: "22222222-2222-4222-8222-222222222222",
+            title: "Buy milk",
+            resolvedAt: "2026-12-16T10:05:00.000Z",
+          },
+          deletedTaskId: "22222222-2222-4222-8222-222222222222",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    render(
+      <ConfirmationCard
+        confirmationId={confirmId}
+        title="Buy milk"
+        summary='Confirmation required to delete task "Buy milk".'
+        onResolved={onResolved}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(onResolved).toHaveBeenCalledWith("CONFIRMED"));
+    expect(fetchSpy).toHaveBeenCalledWith(`/api/confirmations/${confirmId}/confirm`, {
+      method: "POST",
+    });
+    expect(screen.getByText("Confirmed · Deleted")).toBeTruthy();
+
+    fetchSpy.mockRestore();
+  });
+
+  it("renders TracePanel with ordered steps, arguments, results, duration, and token usage (FR-CHAT-004)", () => {
+    render(
+      <TracePanel
+        trace={[
+          {
+            id: "log-1",
+            conversationId: "conv-1",
+            messageId: "msg-1",
+            stepIndex: 0,
+            toolName: "getAllTasks",
+            arguments: { search: "milk" },
+            result: { ok: true, data: { count: 1 } },
+            status: "success",
+            durationMs: 42,
+            createdAt: "2026-12-16T10:00:00.000Z",
+          },
+        ]}
+        isLoading={false}
+        error={null}
+        tokenUsage={{ inputTokens: 120, outputTokens: 45, totalTokens: 165 }}
+      />,
+    );
+
+    expect(screen.getByText("Step 1")).toBeTruthy();
+    expect(screen.getByText("getAllTasks")).toBeTruthy();
+    expect(screen.getByText("42 ms")).toBeTruthy();
+    expect(screen.getByText("tokens: 120 in / 45 out (165 total)")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(screen.getByText(/"search": "milk"/)).toBeTruthy();
   });
 });

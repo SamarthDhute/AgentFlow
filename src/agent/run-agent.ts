@@ -13,7 +13,11 @@ import {
 import { getAppTimezone } from "@/lib/dates";
 import { getEnv, type AppEnv } from "@/lib/env";
 import { logger } from "@/lib/logger";
-import { prepareHistoryForModel } from "@/services/conversation.service";
+import type { ConfirmationService } from "@/services/confirmation.service";
+import {
+  prepareHistoryForModel,
+  type RecordToolCallLogInput,
+} from "@/services/conversation.service";
 import type { TaskService } from "@/services/task.service";
 import type { AgentContext } from "./context";
 import { createAgentModel } from "./model";
@@ -35,6 +39,7 @@ export interface RunChatAgentOptions {
   modelOverride?: LanguageModel;
   envOverride?: AppEnv;
   serviceOverride?: TaskService;
+  confirmationServiceOverride?: ConfirmationService;
   abortSignal?: AbortSignal;
   now?: Date;
   timeoutMs?: number;
@@ -47,7 +52,11 @@ export interface AgentResponseStreamOptions {
   originalMessages?: UIMessage[];
   timeoutSignal?: AbortSignal;
   clientAbortSignal?: AbortSignal;
-  onAssistantFinish?: (responseMessage: UIMessage, meta: { isAborted: boolean }) => Promise<void> | void;
+  toolLogs?: ReadonlyArray<RecordToolCallLogInput>;
+  onAssistantFinish?: (
+    responseMessage: UIMessage,
+    meta: { isAborted: boolean; toolLogs: ReadonlyArray<RecordToolCallLogInput> },
+  ) => Promise<void> | void;
 }
 
 export function trimChatHistory(messages: UIMessage[], maxMessages: number): UIMessage[] {
@@ -90,9 +99,25 @@ export async function runChatAgent(options: RunChatAgentOptions) {
     timezone,
   };
 
-  const tools = buildTaskTools(ctx, options.serviceOverride);
+  const tools = buildTaskTools(
+    ctx,
+    options.serviceOverride,
+    options.confirmationServiceOverride,
+  );
+  const toolLogs: RecordToolCallLogInput[] = [];
+  let currentStepIndex = 0;
+
   const trimmedMessages = trimChatHistory(options.messages, env.MAX_HISTORY_MESSAGES);
   const modelMessages = await convertToModelMessages(trimmedMessages);
+
+  logger.info("Starting LLM run", {
+    requestId: options.requestId,
+    conversationId: options.conversationId,
+    maxSteps,
+    maxHistoryMessages: env.MAX_HISTORY_MESSAGES,
+    maxOutputTokens: env.MAX_OUTPUT_TOKENS,
+    historyMessageCount: trimmedMessages.length,
+  });
 
   const timeoutSignal = AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   const combinedSignal = options.abortSignal
@@ -108,7 +133,35 @@ export async function runChatAgent(options: RunChatAgentOptions) {
     maxOutputTokens: env.MAX_OUTPUT_TOKENS,
     maxRetries: options.maxRetries ?? DEFAULT_MAX_RETRIES,
     abortSignal: combinedSignal,
-    onStepFinish: options.onStepFinish,
+    onToolExecutionEnd: (event) => {
+      const argsObj =
+        event.toolCall.input && typeof event.toolCall.input === "object"
+          ? (event.toolCall.input as Record<string, unknown>)
+          : {};
+      const rawOutput =
+        event.toolOutput.type === "tool-error"
+          ? { ok: false, error: { code: "TOOL_ERROR", message: String(event.toolOutput.error) } }
+          : event.toolOutput.output && typeof event.toolOutput.output === "object"
+            ? (event.toolOutput.output as Record<string, unknown>)
+            : { value: event.toolOutput.output };
+      const status: "success" | "error" =
+        event.toolOutput.type === "tool-error" || rawOutput.ok === false ? "error" : "success";
+
+      toolLogs.push({
+        stepIndex: currentStepIndex,
+        toolName: event.toolCall.toolName,
+        arguments: argsObj,
+        result: rawOutput,
+        status,
+        durationMs: Math.max(0, Math.round(event.toolExecutionMs)),
+      });
+    },
+    onStepFinish: async (step) => {
+      currentStepIndex += 1;
+      if (options.onStepFinish) {
+        await options.onStepFinish(step);
+      }
+    },
     onError: ({ error }) => {
       logger.error("LLM streaming error", {
         requestId: options.requestId,
@@ -121,6 +174,10 @@ export async function runChatAgent(options: RunChatAgentOptions) {
         conversationId: options.conversationId,
         finishReason,
         steps: steps.length,
+        maxSteps,
+        maxOutputTokens: env.MAX_OUTPUT_TOKENS,
+        maxHistoryMessages: env.MAX_HISTORY_MESSAGES,
+        toolCallCount: toolLogs.length,
         inputTokens: usage.inputTokens,
         outputTokens: usage.outputTokens,
         totalTokens: usage.totalTokens,
@@ -132,6 +189,7 @@ export async function runChatAgent(options: RunChatAgentOptions) {
     result,
     maxSteps,
     timeoutSignal,
+    toolLogs,
   };
 }
 
@@ -185,7 +243,25 @@ export function createAgentUIMessageResponse(
         writer.write({ type: "error", errorText: FRIENDLY_TIMEOUT_ERROR_MESSAGE });
       }
 
-      writer.write({ type: "finish" });
+      let messageMetadata: Record<string, unknown> | undefined;
+      try {
+        const [usage, steps] = await Promise.all([result.totalUsage, result.steps]);
+        messageMetadata = {
+          stepsCount: steps.length,
+          usage: {
+            inputTokens: usage.inputTokens ?? null,
+            outputTokens: usage.outputTokens ?? null,
+            totalTokens: usage.totalTokens ?? null,
+          },
+        };
+      } catch {
+        // Usage may be unavailable when stream fails or aborts early
+      }
+
+      writer.write({
+        type: "finish",
+        ...(messageMetadata ? { messageMetadata } : {}),
+      });
     },
     onError: (error) => {
       logger.error("UI message stream error", { requestId, error });
@@ -193,11 +269,13 @@ export function createAgentUIMessageResponse(
     },
     onEnd: async ({ responseMessage, isAborted, isCancelled }) => {
       if (!streamOptions.onAssistantFinish) return;
-      if (responseMessage.parts.length === 0) return;
+      const toolLogs = streamOptions.toolLogs ?? [];
+      if (responseMessage.parts.length === 0 && toolLogs.length === 0) return;
 
       try {
         await streamOptions.onAssistantFinish(responseMessage, {
           isAborted: Boolean(isAborted || isCancelled),
+          toolLogs,
         });
       } catch (error) {
         logger.error("Failed to persist assistant message", {

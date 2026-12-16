@@ -1,11 +1,15 @@
 import type { UIMessage } from "ai";
-import type { ConversationRow, MessageRow } from "@/db/schema";
+import type { ConversationRow, MessageRow, ToolCallLogRow } from "@/db/schema";
 import { NotFoundError } from "@/lib/errors";
 import {
   conversationRepository,
   type ConversationRepository,
   type MessageRole,
 } from "@/repositories/conversation.repository";
+import {
+  toolCallLogRepository,
+  type ToolCallLogRepository,
+} from "@/repositories/tool-call-log.repository";
 import {
   conversationIdSchema,
   createConversationSchema,
@@ -33,6 +37,28 @@ export interface PersistedMessageDto {
 export interface ConversationDetailDto {
   conversation: ConversationDto;
   messages: PersistedMessageDto[];
+}
+
+export interface ToolCallLogDto {
+  id: string;
+  conversationId: string | null;
+  messageId: string | null;
+  stepIndex: number;
+  toolName: string;
+  arguments: Record<string, unknown>;
+  result: Record<string, unknown>;
+  status: "success" | "error";
+  durationMs: number;
+  createdAt: string;
+}
+
+export interface RecordToolCallLogInput {
+  stepIndex: number;
+  toolName: string;
+  arguments: Record<string, unknown>;
+  result: Record<string, unknown>;
+  status: "success" | "error";
+  durationMs: number;
 }
 
 function toConversationDto(row: ConversationRow): ConversationDto {
@@ -175,9 +201,25 @@ export function prepareHistoryForModel(
   return trimMessagesInGroups(sanitized, maxMessages);
 }
 
+function toToolCallLogDto(row: ToolCallLogRow): ToolCallLogDto {
+  return {
+    id: row.id,
+    conversationId: row.conversationId,
+    messageId: row.messageId,
+    stepIndex: row.stepIndex,
+    toolName: row.toolName,
+    arguments: row.arguments,
+    result: row.result,
+    status: row.status,
+    durationMs: row.durationMs,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
 export function createConversationService(
   repo: ConversationRepository = conversationRepository,
   now: () => Date = () => new Date(),
+  logRepo: ToolCallLogRepository = toolCallLogRepository,
 ) {
   return {
     async create(userId: string, input: CreateConversationInput = {}): Promise<ConversationDto> {
@@ -257,6 +299,51 @@ export function createConversationService(
         throw new NotFoundError("Conversation not found.");
       }
       return toConversationDto(existing);
+    },
+
+    async recordToolCallLogs(
+      userId: string,
+      conversationId: string,
+      messageId: string | null,
+      entries: ReadonlyArray<RecordToolCallLogInput>,
+    ): Promise<ToolCallLogDto[]> {
+      const validId = conversationIdSchema.parse(conversationId);
+      if (entries.length === 0) {
+        return [];
+      }
+      const existing = await repo.findById(userId, validId);
+      if (!existing) {
+        throw new NotFoundError("Conversation not found.");
+      }
+
+      const currentTime = now();
+      const inserted = await logRepo.createMany(
+        entries.map((entry) => ({
+          userId,
+          conversationId: validId,
+          messageId,
+          stepIndex: entry.stepIndex,
+          toolName: entry.toolName,
+          arguments: entry.arguments,
+          result: entry.result,
+          status: entry.status,
+          durationMs: entry.durationMs,
+          createdAt: currentTime,
+        })),
+      );
+
+      return inserted.map(toToolCallLogDto);
+    },
+
+    async getTrace(userId: string, conversationId: string): Promise<ToolCallLogDto[]> {
+      const validId = conversationIdSchema.parse(conversationId);
+      const existing = await repo.findById(userId, validId);
+      if (!existing) {
+        throw new NotFoundError("Conversation not found.");
+      }
+
+      const rows = await logRepo.listByConversation(userId, validId);
+      return rows.map(toToolCallLogDto);
     },
   };
 }

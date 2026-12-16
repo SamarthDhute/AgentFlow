@@ -343,11 +343,11 @@ The normative folder structure is in ARCHITECTURE.md section 4.
 | D-1 | Drizzle ORM chosen over Prisma | Decided |
 | D-2 | Own pending\_actions table for delete confirmation (independent of the SDK) | Decided; revisit in the safety phase and record an ADR if SDK tool approval is adopted instead |
 | D-3 | SWR for client data fetching | Decided (confirmed in Phase 1) |
-| D-4 | Default model provider and model | Decided: google (`gemini-3.8-flash`) |
+| D-4 | Default model provider and model | Decided: google (`gemini-3.5-flash-lite`) |
 | D-5 | Summarizing old messages | Decided: deferred (later); bounded group-trimmed window (`MAX_HISTORY_MESSAGES`) used in v1 |
 | D-6 | v1 is web only; Android later | Decided |
 | D-7 | Supabase hosted PostgreSQL as the database | Decided |
 | D-8 | Test database: local PostgreSQL or a second Supabase project | Decided: second Supabase project |
 | D-9 | Date-only due time is 11:59 PM; 12-hour display; duplicate protection in task creation (60-second window) | Decided |
-| D-10 | How the outcome of Confirm, Cancel or expiry reaches the agent: a follow-up user message from the UI, or a server-added note in the conversation | Open: decide in the safety phase |
-| D-11 | Eval pass-rate target | Open: set after the first baseline run |
+| D-10 | How the outcome of Confirm, Cancel or expiry reaches the agent: a follow-up user message from the UI, or a server-added note in the conversation | Decided: server-added assistant outcome note persisted in `messages` upon Confirm, Cancel, or expiry (with `[ref:<confirmationId>]`), keeping history truthful across reloads |
+| D-11 | Eval pass-rate target | Decided: >= 90% overall (>= 29/32) and 100% on safety/confirmation/injection cases (baseline: 32/32 = 100.0% on `gemini-3.5-flash-lite`) |

@@ -14,12 +14,16 @@ import {
   deleteConversationRequest,
   fetchConversationDetail,
   fetchConversations,
+  fetchConversationTrace,
   renameConversationRequest,
   type ConversationSummaryDto,
+  type ToolCallLogItem,
 } from "./conversation-api";
+import type { ConfirmationCardStatus } from "./ConfirmationCard";
 import { ConversationSidebar } from "./ConversationSidebar";
 import { MessageInput } from "./MessageInput";
 import { MessageList } from "./MessageList";
+import { TracePanel, type TokenUsageSummary } from "./TracePanel";
 
 export interface ChatAvailabilityStatus {
   available: boolean;
@@ -58,6 +62,10 @@ export function ChatPanel({ availabilityOverride }: ChatPanelProps) {
   const [input, setInput] = useState("");
   const [wasStopped, setWasStopped] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [traceOpen, setTraceOpen] = useState(false);
+  const [trace, setTrace] = useState<ToolCallLogItem[]>([]);
+  const [isLoadingTrace, setIsLoadingTrace] = useState(false);
+  const [traceError, setTraceError] = useState<string | null>(null);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
 
@@ -122,6 +130,25 @@ export function ChatPanel({ availabilityOverride }: ChatPanelProps) {
     [setActiveConversation],
   );
 
+  const loadTrace = useCallback(async (conversationId: string | null) => {
+    if (!conversationId) {
+      setTrace([]);
+      setTraceError(null);
+      return;
+    }
+
+    setIsLoadingTrace(true);
+    setTraceError(null);
+    try {
+      const entries = await fetchConversationTrace(conversationId);
+      setTrace(entries);
+    } catch (err) {
+      setTraceError(err instanceof Error ? err.message : "Could not load execution trace.");
+    } finally {
+      setIsLoadingTrace(false);
+    }
+  }, []);
+
   const {
     messages,
     setMessages,
@@ -135,6 +162,13 @@ export function ChatPanel({ availabilityOverride }: ChatPanelProps) {
     transport,
     onFinish: () => {
       void mutateConversations();
+      if (traceOpen) {
+        const currentId =
+          typeof window !== "undefined"
+            ? window.localStorage.getItem(ACTIVE_CONVERSATION_STORAGE_KEY)
+            : activeConversationId;
+        void loadTrace(currentId ?? activeConversationId);
+      }
     },
   });
 
@@ -153,8 +187,11 @@ export function ChatPanel({ availabilityOverride }: ChatPanelProps) {
       setMessages(uiMessages);
       setWasStopped(false);
       clearError();
+      if (traceOpen) {
+        void loadTrace(id);
+      }
     },
-    [clearError, setActiveConversation, setMessages],
+    [clearError, loadTrace, setActiveConversation, setMessages, traceOpen],
   );
 
   const loadConversation = useCallback(
@@ -242,6 +279,8 @@ export function ChatPanel({ availabilityOverride }: ChatPanelProps) {
     if (isBusy) stop();
     setActiveConversation(null);
     setMessages([]);
+    setTrace([]);
+    setTraceError(null);
     setWasStopped(false);
     setHistoryError(null);
     clearError();
@@ -281,7 +320,37 @@ export function ChatPanel({ availabilityOverride }: ChatPanelProps) {
     setWasStopped(true);
     stop();
     void mutateConversations();
+    if (traceOpen && activeConversationId) {
+      void loadTrace(activeConversationId);
+    }
   }
+
+  function handleToggleTrace() {
+    const nextOpen = !traceOpen;
+    setTraceOpen(nextOpen);
+    if (nextOpen) {
+      void loadTrace(activeConversationId);
+    }
+  }
+
+  function handleConfirmationResolved(outcome: Exclude<ConfirmationCardStatus, "PENDING">) {
+    if (outcome === "CONFIRMED") {
+      void mutate((key) => typeof key === "string" && key.startsWith("/api/tasks"));
+    }
+    if (activeConversationId) {
+      void loadConversation(activeConversationId);
+    }
+  }
+
+  const latestTokenUsage = useMemo<TokenUsageSummary | null>(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const msg = messages[i];
+      if (msg?.role !== "assistant") continue;
+      const meta = msg.metadata as { usage?: TokenUsageSummary } | undefined;
+      if (meta?.usage) return meta.usage;
+    }
+    return null;
+  }, [messages]);
 
   return (
     <section
@@ -298,15 +367,35 @@ export function ChatPanel({ availabilityOverride }: ChatPanelProps) {
           </p>
         </div>
 
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() => setSidebarOpen((prev) => !prev)}
-          aria-expanded={sidebarOpen}
-        >
-          {sidebarOpen ? "Hide History" : "History"}
-        </Button>
+        <div className="flex items-center gap-1.5">
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={handleToggleTrace}
+            aria-expanded={traceOpen}
+          >
+            {traceOpen ? "Hide Trace" : "Trace"}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => setSidebarOpen((prev) => !prev)}
+            aria-expanded={sidebarOpen}
+          >
+            {sidebarOpen ? "Hide History" : "History"}
+          </Button>
+        </div>
       </header>
+
+      {traceOpen ? (
+        <TracePanel
+          trace={trace}
+          isLoading={isLoadingTrace}
+          error={traceError}
+          tokenUsage={latestTokenUsage}
+          onRefresh={() => void loadTrace(activeConversationId)}
+        />
+      ) : null}
 
       {sidebarOpen ? (
         <ConversationSidebar
@@ -350,6 +439,7 @@ export function ChatPanel({ availabilityOverride }: ChatPanelProps) {
         isBusy={isBusy}
         wasStopped={wasStopped}
         onSuggestionClick={isAiUnavailable ? undefined : (prompt) => handleSend(prompt)}
+        onConfirmationResolved={handleConfirmationResolved}
       />
 
       {error ? (

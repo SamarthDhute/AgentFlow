@@ -110,7 +110,7 @@ Marks a task as completed. Idempotent: repeating on an already-completed task su
 
 ### `GET /api/chat`
 Returns whether the server AI provider is configured (`FR-UI-009`). Never exposes API keys.
-- **200 OK**: `{ "available": true, "provider": "google", "modelId": "gemini-3.8-flash" }` or `{ "available": false }`.
+- **200 OK**: `{ "available": true, "provider": "google", "modelId": "gemini-3.5-flash-lite" }` or `{ "available": false }`.
 
 ### `POST /api/chat`
 Persists the user message, loads trimmed conversation history from PostgreSQL, streams an assistant response using the Vercel AI SDK UI message stream (`FR-AGENT-001`, `FR-CONV-003`, `FR-CONV-008`), and persists the assistant message even on stream abort (`FR-CONV-009`).
@@ -157,3 +157,24 @@ Renames a conversation (`FR-CONV-002`). Body: `{ "title": "New title" }`.
 ### `DELETE /api/conversations/:id`
 Deletes a conversation and cascades to its messages (`FR-CONV-007`).
 - **204 No Content**: empty body.
+
+### `GET /api/conversations/:id/trace`
+Returns the ordered tool-call execution trace (`tool_call_logs`) for one conversation owned by the current user (`FR-TOOL-004`, `FR-CHAT-004`).
+- **200 OK**: `{ "trace": [{ "id", "conversationId", "messageId", "stepIndex", "toolName", "arguments", "result", "status", "durationMs", "createdAt" }] }`.
+- **404 Not Found**: missing or owned by another user.
+
+---
+
+## Confirmations (`FR-SAFE-001`, `FR-SAFE-002`, `FR-SAFE-008`)
+
+### `POST /api/confirmations/:id/confirm`
+Executes a pending destructive action (`DELETE_TASK`), deletes the target task, marks the confirmation `CONFIRMED` (single-use), and records a confirmation note in the linked conversation (`D-10`).
+- **200 OK**: `{ "confirmation": { ... }, "deletedTaskId": "..." }`.
+- **404 Not Found**: confirmation missing or owned by another user.
+- **409 Conflict**: confirmation already `CONFIRMED`, `CANCELLED`, or `EXPIRED` (10-minute TTL).
+
+### `POST /api/confirmations/:id/cancel`
+Cancels a pending destructive action without deleting the task, marks it `CANCELLED`, and records a cancellation note in the linked conversation (`D-10`).
+- **200 OK**: `{ "confirmation": { ... } }`.
+- **404 Not Found**: confirmation missing or owned by another user.
+- **409 Conflict**: confirmation already resolved or expired.

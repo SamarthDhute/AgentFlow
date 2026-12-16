@@ -2,7 +2,7 @@
 
 Chat-first personal TODO and productivity web application built to demonstrate AI agent engineering end-to-end (Next.js App Router + Vercel AI SDK + Drizzle ORM + PostgreSQL).
 
-See [docs/PRD.md](./docs/PRD.md), [docs/SRS.md](./docs/SRS.md), [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md), [docs/PHASES.md](./docs/PHASES.md), and [docs/SECURITY.md](./docs/SECURITY.md).
+See [docs/PRD.md](./docs/PRD.md), [docs/SRS.md](./docs/SRS.md), [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md), [docs/PHASES.md](./docs/PHASES.md), [docs/EVALS.md](./docs/EVALS.md), and [docs/SECURITY.md](./docs/SECURITY.md).
 
 ## Prerequisites
 
@@ -25,7 +25,7 @@ npm install
 - `DATABASE_URL_TEST`: Second Supabase project connection string for `npm run test:integration` (never point this to your development DB)
 - `APP_TIMEZONE`: IANA timezone (default `Asia/Kolkata`)
 - `LOG_LEVEL`: `debug` | `info` | `warn` | `error` (default `info`)
-- `AI_PROVIDER` / `AI_MODEL`: Decision **D-4** default `google` / `gemini-3.8-flash`
+- `AI_PROVIDER` / `AI_MODEL`: Decision **D-4** default `google` / `gemini-3.5-flash-lite`
 - `GOOGLE_GENERATIVE_AI_API_KEY` (or `GEMINI_API_KEY`): Gemini API key for chat and `npm run test:live`
 - `MAX_AGENT_STEPS`, `MAX_HISTORY_MESSAGES`, `MAX_OUTPUT_TOKENS`: Agent limits (defaults `8`, `30`, `1024`)
 
@@ -59,6 +59,7 @@ Visit `http://localhost:3000` and check `http://localhost:3000/api/health`.
 | `npm run db:migrate:test` | Apply Drizzle migrations to `DATABASE_URL_TEST` |
 | `npm run db:studio` | Open Drizzle Studio |
 | `npm run agent:cli` | Run agent from terminal with step trace (Phase 3+) |
+| `npx tsx tests/evals/run-evals.ts` | Run the 32-case live eval suite (see `docs/EVALS.md`) |
 
 ## Installed Dependency Versions
 
