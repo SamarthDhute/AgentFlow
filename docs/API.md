@@ -113,21 +113,47 @@ Returns whether the server AI provider is configured (`FR-UI-009`). Never expose
 - **200 OK**: `{ "available": true, "provider": "google", "modelId": "gemini-3.8-flash" }` or `{ "available": false }`.
 
 ### `POST /api/chat`
-Streams an assistant response using the Vercel AI SDK UI message stream (`FR-AGENT-001`).
+Persists the user message, loads trimmed conversation history from PostgreSQL, streams an assistant response using the Vercel AI SDK UI message stream (`FR-AGENT-001`, `FR-CONV-003`, `FR-CONV-008`), and persists the assistant message even on stream abort (`FR-CONV-009`).
 
 **Body:**
 ```json
 {
-  "messages": [
-    {
-      "id": "msg-1",
-      "role": "user",
-      "parts": [{ "type": "text", "text": "Hello" }]
-    }
-  ],
-  "conversationId": "optional-uuid"
+  "conversationId": "optional-uuid",
+  "message": {
+    "id": "msg-1",
+    "role": "user",
+    "parts": [{ "type": "text", "text": "Hello" }]
+  }
 }
 ```
-- **200 OK**: UI message stream (`text/event-stream`).
+*(Also accepts `"messages": [...]` for backwards compatibility.)*
+
+- **200 OK**: UI message stream (`text/event-stream`), includes `x-conversation-id` response header.
 - **400 Bad Request**: `VALIDATION_ERROR` on invalid request body.
+- **404 Not Found**: `NOT_FOUND` if `conversationId` is missing or belongs to another user.
 - **503 Service Unavailable**: `MODEL_UNAVAILABLE` with a friendly message if AI is not configured or provider fails (`FR-AGENT-011`, `FR-AGENT-013`).
+
+---
+
+## Conversations
+
+### `GET /api/conversations`
+Lists conversations owned by the current user, ordered newest activity first (`FR-CONV-002`).
+- **200 OK**: `{ "conversations": [...] }`.
+
+### `POST /api/conversations`
+Creates a new conversation (`FR-CONV-001`). Body optional: `{ "title": "optional" }`.
+- **201 Created**: Conversation object.
+
+### `GET /api/conversations/:id`
+Loads one conversation and all persisted messages (`FR-CONV-002`, `FR-CONV-003`).
+- **200 OK**: `{ "conversation": { ... }, "messages": [...] }`.
+- **404 Not Found**: missing or owned by another user (`FR-CONV-005`).
+
+### `PATCH /api/conversations/:id`
+Renames a conversation (`FR-CONV-002`). Body: `{ "title": "New title" }`.
+- **200 OK**: updated Conversation object.
+
+### `DELETE /api/conversations/:id`
+Deletes a conversation and cascades to its messages (`FR-CONV-007`).
+- **204 No Content**: empty body.

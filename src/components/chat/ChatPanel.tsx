@@ -1,10 +1,23 @@
 "use client";
 
 import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport, getToolOrDynamicToolName, isToolUIPart } from "ai";
-import { useEffect, useRef, useState } from "react";
+import {
+  DefaultChatTransport,
+  getToolOrDynamicToolName,
+  isToolUIPart,
+  type UIMessage,
+} from "ai";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
 import { Button } from "@/components/ui/Button";
+import {
+  deleteConversationRequest,
+  fetchConversationDetail,
+  fetchConversations,
+  renameConversationRequest,
+  type ConversationSummaryDto,
+} from "./conversation-api";
+import { ConversationSidebar } from "./ConversationSidebar";
 import { MessageInput } from "./MessageInput";
 import { MessageList } from "./MessageList";
 
@@ -18,6 +31,7 @@ interface ChatPanelProps {
   availabilityOverride?: ChatAvailabilityStatus;
 }
 
+const ACTIVE_CONVERSATION_STORAGE_KEY = "agentflow:activeConversationId";
 const MUTATING_TOOLS = new Set(["createTask", "updateTask", "completeTask"]);
 
 async function fetchChatAvailability(url: string): Promise<ChatAvailabilityStatus> {
@@ -43,6 +57,11 @@ function extractFriendlyError(error: Error): string {
 export function ChatPanel({ availabilityOverride }: ChatPanelProps) {
   const [input, setInput] = useState("");
   const [wasStopped, setWasStopped] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+
+  const hasInitializedRef = useRef(false);
   const refreshedToolCallIds = useRef<Set<string>>(new Set());
 
   const { mutate } = useSWRConfig();
@@ -53,16 +72,146 @@ export function ChatPanel({ availabilityOverride }: ChatPanelProps) {
     { revalidateOnFocus: false },
   );
 
+  const {
+    data: conversations = [],
+    isLoading: isLoadingConversations,
+    mutate: mutateConversations,
+  } = useSWR<ConversationSummaryDto[]>("/api/conversations", fetchConversations, {
+    revalidateOnFocus: false,
+  });
+
   const availability = availabilityOverride ?? fetchedAvailability;
   const isAiUnavailable = availability !== undefined && !availability.available;
 
-  const { messages, sendMessage, status, stop, error, regenerate, clearError } = useChat({
-    transport: new DefaultChatTransport({
-      api: "/api/chat",
-    }),
+  const setActiveConversation = useCallback((id: string | null) => {
+    setActiveConversationId(id);
+    if (typeof window !== "undefined") {
+      if (id) {
+        window.localStorage.setItem(ACTIVE_CONVERSATION_STORAGE_KEY, id);
+      } else {
+        window.localStorage.removeItem(ACTIVE_CONVERSATION_STORAGE_KEY);
+      }
+    }
+  }, []);
+
+  const transport = useMemo(
+    () =>
+      new DefaultChatTransport({
+        api: "/api/chat",
+        prepareSendMessagesRequest: ({ messages }) => {
+          const currentId =
+            typeof window !== "undefined"
+              ? window.localStorage.getItem(ACTIVE_CONVERSATION_STORAGE_KEY)
+              : null;
+          return {
+            body: {
+              conversationId: currentId ?? undefined,
+              message: messages[messages.length - 1],
+            },
+          };
+        },
+        fetch: async (inputUrl, init) => {
+          const response = await fetch(inputUrl, init);
+          const serverConvId = response.headers.get("x-conversation-id");
+          if (serverConvId) {
+            setActiveConversation(serverConvId);
+          }
+          return response;
+        },
+      }),
+    [setActiveConversation],
+  );
+
+  const {
+    messages,
+    setMessages,
+    sendMessage,
+    status,
+    stop,
+    error,
+    regenerate,
+    clearError,
+  } = useChat({
+    transport,
+    onFinish: () => {
+      void mutateConversations();
+    },
   });
 
   const isBusy = status === "submitted" || status === "streaming";
+
+  const applyLoadedConversation = useCallback(
+    (id: string, uiMessages: UIMessage[]) => {
+      for (const msg of uiMessages) {
+        for (const part of msg.parts) {
+          if (isToolUIPart(part)) {
+            refreshedToolCallIds.current.add(part.toolCallId);
+          }
+        }
+      }
+      setActiveConversation(id);
+      setMessages(uiMessages);
+      setWasStopped(false);
+      clearError();
+    },
+    [clearError, setActiveConversation, setMessages],
+  );
+
+  const loadConversation = useCallback(
+    async (id: string) => {
+      setHistoryError(null);
+      try {
+        const detail = await fetchConversationDetail(id);
+        const uiMessages: UIMessage[] = detail.messages.map((m) => ({
+          id: m.id,
+          role: m.role,
+          parts: m.parts,
+        }));
+        applyLoadedConversation(id, uiMessages);
+      } catch (err) {
+        setHistoryError(err instanceof Error ? err.message : "Failed to load conversation.");
+        if (activeConversationId === id) {
+          setActiveConversation(null);
+        }
+      }
+    },
+    [activeConversationId, applyLoadedConversation, setActiveConversation],
+  );
+
+  // Restore last active conversation (or newest) on initial mount
+  useEffect(() => {
+    if (hasInitializedRef.current || isLoadingConversations) return;
+    if (conversations.length === 0) return;
+    hasInitializedRef.current = true;
+
+    const storedId =
+      typeof window !== "undefined"
+        ? window.localStorage.getItem(ACTIVE_CONVERSATION_STORAGE_KEY)
+        : null;
+    const match = storedId ? conversations.find((c) => c.id === storedId) : undefined;
+    const target = match ?? conversations[0];
+    if (!target) return;
+
+    let cancelled = false;
+    fetchConversationDetail(target.id)
+      .then((detail) => {
+        if (cancelled) return;
+        const uiMessages: UIMessage[] = detail.messages.map((m) => ({
+          id: m.id,
+          role: m.role,
+          parts: m.parts,
+        }));
+        applyLoadedConversation(target.id, uiMessages);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setHistoryError(err instanceof Error ? err.message : "Failed to load conversation.");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [applyLoadedConversation, conversations, isLoadingConversations]);
 
   // FR-CHAT-003: Auto-refresh TasksPanel whenever a mutating tool completes with ok: true
   useEffect(() => {
@@ -89,10 +238,38 @@ export function ChatPanel({ availabilityOverride }: ChatPanelProps) {
     }
   }, [messages, mutate]);
 
+  function handleNewChat() {
+    if (isBusy) stop();
+    setActiveConversation(null);
+    setMessages([]);
+    setWasStopped(false);
+    setHistoryError(null);
+    clearError();
+  }
+
+  async function handleRenameConversation(id: string, title: string) {
+    await renameConversationRequest(id, title);
+    await mutateConversations();
+  }
+
+  async function handleDeleteConversation(id: string) {
+    await deleteConversationRequest(id);
+    const updatedList = await mutateConversations();
+    if (activeConversationId === id) {
+      const next = updatedList?.find((c) => c.id !== id);
+      if (next) {
+        await loadConversation(next.id);
+      } else {
+        handleNewChat();
+      }
+    }
+  }
+
   function handleSend(textOverride?: string) {
     const text = (textOverride ?? input).trim();
     if (!text || isBusy || isAiUnavailable) return;
     clearError();
+    setHistoryError(null);
     setWasStopped(false);
     void sendMessage({ text });
     if (!textOverride) {
@@ -103,12 +280,13 @@ export function ChatPanel({ availabilityOverride }: ChatPanelProps) {
   function handleStop() {
     setWasStopped(true);
     stop();
+    void mutateConversations();
   }
 
   return (
     <section
       aria-label="AI Assistant Chat"
-      className="flex h-[560px] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs lg:h-[calc(100vh-5rem)] lg:min-h-[540px]"
+      className="flex h-[580px] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs lg:h-[calc(100vh-4rem)] lg:min-h-[560px]"
     >
       <header className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-3">
         <div>
@@ -119,7 +297,28 @@ export function ChatPanel({ availabilityOverride }: ChatPanelProps) {
               : "Natural-language task assistant"}
           </p>
         </div>
+
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => setSidebarOpen((prev) => !prev)}
+          aria-expanded={sidebarOpen}
+        >
+          {sidebarOpen ? "Hide History" : "History"}
+        </Button>
       </header>
+
+      {sidebarOpen ? (
+        <ConversationSidebar
+          conversations={conversations}
+          activeId={activeConversationId}
+          isLoading={isLoadingConversations}
+          onSelect={(id) => void loadConversation(id)}
+          onNew={handleNewChat}
+          onRename={handleRenameConversation}
+          onDelete={handleDeleteConversation}
+        />
+      ) : null}
 
       {isAiUnavailable ? (
         <div
@@ -134,6 +333,15 @@ export function ChatPanel({ availabilityOverride }: ChatPanelProps) {
             <code className="font-mono">.env.local</code> to enable chat. Manual task management
             still works normally.
           </p>
+        </div>
+      ) : null}
+
+      {historyError ? (
+        <div
+          role="alert"
+          className="mx-3 mt-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800"
+        >
+          {historyError}
         </div>
       ) : null}
 

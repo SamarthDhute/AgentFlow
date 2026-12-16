@@ -344,7 +344,7 @@ The normative folder structure is in ARCHITECTURE.md section 4.
 | D-2 | Own pending\_actions table for delete confirmation (independent of the SDK) | Decided; revisit in the safety phase and record an ADR if SDK tool approval is adopted instead |
 | D-3 | SWR for client data fetching | Decided (confirmed in Phase 1) |
 | D-4 | Default model provider and model | Decided: google (`gemini-3.8-flash`) |
-| D-5 | Summarizing old messages | Open: optional, memory phase or later |
+| D-5 | Summarizing old messages | Decided: deferred (later); bounded group-trimmed window (`MAX_HISTORY_MESSAGES`) used in v1 |
 | D-6 | v1 is web only; Android later | Decided |
 | D-7 | Supabase hosted PostgreSQL as the database | Decided |
 | D-8 | Test database: local PostgreSQL or a second Supabase project | Decided: second Supabase project |

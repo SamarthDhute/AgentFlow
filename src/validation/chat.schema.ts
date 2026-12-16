@@ -1,5 +1,6 @@
 import type { UIMessage } from "ai";
 import { z } from "zod";
+import { conversationIdSchema } from "./conversation.schema";
 
 const uiMessagePartSchema = z
   .object({
@@ -15,12 +16,16 @@ const uiMessageSchema = z
   })
   .passthrough();
 
-export const chatRequestSchema = z.object({
-  messages: z
-    .array(uiMessageSchema)
-    .min(1, "At least one message is required.") as unknown as z.ZodType<UIMessage[]>,
-  conversationId: z.string().uuid("conversationId must be a valid UUID.").optional(),
-});
+export const chatRequestSchema = z
+  .object({
+    conversationId: conversationIdSchema.optional(),
+    message: uiMessageSchema.optional() as unknown as z.ZodType<UIMessage | undefined>,
+    messages: z.array(uiMessageSchema).min(1).optional() as unknown as z.ZodType<
+      UIMessage[] | undefined
+    >,
+  })
+  .refine((data) => Boolean(data.message) || Boolean(data.messages && data.messages.length > 0), {
+    message: "Either 'message' or 'messages' must be provided.",
+  });
 
 export type ChatRequestBody = z.infer<typeof chatRequestSchema>;
-

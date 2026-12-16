@@ -38,7 +38,7 @@ Phases 0 to 6 are the v1 core. Phase 7 is a late extra. Phase 8 is not part of v
 |---|---|
 | D-3 SWR for data fetching (confirm) | Phase 1 (Confirmed) |
 | D-4 Default model provider and model | Phase 2 (Decided: google / `gemini-3.8-flash`) |
-| D-5 Summarizing old messages | Phase 5 (or later) |
+| D-5 Summarizing old messages | Phase 5 (Decided: deferred to later) |
 | D-8 Test database: local PostgreSQL or a second Supabase project | Phase 0 (Decided: second Supabase project) |
 | D-10 How a Confirm or Cancel outcome reaches the agent | Phase 6 |
 | D-11 Eval pass-rate target | Phase 6 |
@@ -157,15 +157,15 @@ Pick items from SRS section 4.9 (FR-EXT). Each chosen item needs a schema migrat
 **Goal:** persistent, isolated conversations with follow-ups.
 **Covers:** FR-CONV-001 to 009, FR-CHAT-005.
 
-- [ ] Migration: `conversations`, `messages`
-- [ ] `conversation.repository.ts` and `conversation.service.ts`
-- [ ] Endpoints: `/api/conversations` and `/api/conversations/[id]`
-- [ ] `/api/chat` loads history from the database and stores user and assistant messages (with tool parts)
-- [ ] History window (`MAX_HISTORY_MESSAGES`), trimmed in whole message groups so a tool call is never separated from its result (FR-CONV-008)
-- [ ] The assistant message and the tool-call log are saved even when the stream is aborted (FR-CONV-009)
-- [ ] Sidebar: new, switch, rename, delete (with confirmation)
-- [ ] Decide D-5 (summarizing old messages): implement now or record it as later
-- [ ] Tests: follow-up context, two conversations stay separate, another user's conversation id is rejected, cascade delete, trimming inside a tool-call pair, abort after a successful `createTask`
+- [x] Migration: `conversations`, `messages`
+- [x] `conversation.repository.ts` and `conversation.service.ts`
+- [x] Endpoints: `/api/conversations` and `/api/conversations/[id]`
+- [x] `/api/chat` loads history from the database and stores user and assistant messages (with tool parts)
+- [x] History window (`MAX_HISTORY_MESSAGES`), trimmed in whole message groups so a tool call is never separated from its result (FR-CONV-008)
+- [x] The assistant message and the tool-call log are saved even when the stream is aborted (FR-CONV-009)
+- [x] Sidebar: new, switch, rename, delete (with confirmation)
+- [x] Decide D-5 (summarizing old messages): implement now or record it as later
+- [x] Tests: follow-up context, two conversations stay separate, another user's conversation id is rejected, cascade delete, trimming inside a tool-call pair, abort after a successful `createTask`
 
 **Done when:** "add task call mom" and then "make it high priority" works in one conversation; a reload keeps the history; a second conversation has no knowledge of the first; an aborted run still leaves a saved message.
 

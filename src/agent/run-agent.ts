@@ -1,4 +1,5 @@
 import {
+  consumeStream,
   convertToModelMessages,
   createUIMessageStream,
   createUIMessageStreamResponse,
@@ -12,6 +13,7 @@ import {
 import { getAppTimezone } from "@/lib/dates";
 import { getEnv, type AppEnv } from "@/lib/env";
 import { logger } from "@/lib/logger";
+import { prepareHistoryForModel } from "@/services/conversation.service";
 import type { TaskService } from "@/services/task.service";
 import type { AgentContext } from "./context";
 import { createAgentModel } from "./model";
@@ -37,11 +39,14 @@ export interface RunChatAgentOptions {
   onStepFinish?: (step: StepResult<TaskToolSet>) => Promise<void> | void;
 }
 
+export interface AgentResponseStreamOptions {
+  conversationId?: string;
+  originalMessages?: UIMessage[];
+  onAssistantFinish?: (responseMessage: UIMessage, meta: { isAborted: boolean }) => Promise<void> | void;
+}
+
 export function trimChatHistory(messages: UIMessage[], maxMessages: number): UIMessage[] {
-  if (maxMessages <= 0 || messages.length <= maxMessages) {
-    return messages;
-  }
-  return messages.slice(-maxMessages);
+  return prepareHistoryForModel(messages, maxMessages);
 }
 
 export function formatStepLimitMessage(
@@ -108,6 +113,7 @@ export async function runChatAgent(options: RunChatAgentOptions) {
     onFinish: ({ usage, finishReason, steps }) => {
       logger.info("LLM response finished", {
         requestId: options.requestId,
+        conversationId: options.conversationId,
         finishReason,
         steps: steps.length,
         inputTokens: usage.inputTokens,
@@ -127,8 +133,10 @@ export function createAgentUIMessageResponse(
   result: Awaited<ReturnType<typeof runChatAgent>>["result"],
   maxSteps: number,
   requestId?: string,
+  streamOptions: AgentResponseStreamOptions = {},
 ): Response {
   const stream = createUIMessageStream({
+    originalMessages: streamOptions.originalMessages,
     async execute({ writer }) {
       writer.merge(
         toUIMessageStream({
@@ -158,7 +166,33 @@ export function createAgentUIMessageResponse(
 
       writer.write({ type: "finish" });
     },
+    onError: (error) => {
+      logger.error("UI message stream error", { requestId, error });
+      return FRIENDLY_AI_ERROR_MESSAGE;
+    },
+    onEnd: async ({ responseMessage, isAborted, isCancelled }) => {
+      if (!streamOptions.onAssistantFinish) return;
+      if (responseMessage.parts.length === 0) return;
+
+      try {
+        await streamOptions.onAssistantFinish(responseMessage, {
+          isAborted: Boolean(isAborted || isCancelled),
+        });
+      } catch (error) {
+        logger.error("Failed to persist assistant message", {
+          requestId,
+          conversationId: streamOptions.conversationId,
+          error,
+        });
+      }
+    },
   });
 
-  return createUIMessageStreamResponse({ stream });
+  return createUIMessageStreamResponse({
+    stream,
+    consumeSseStream: consumeStream,
+    ...(streamOptions.conversationId
+      ? { headers: { "x-conversation-id": streamOptions.conversationId } }
+      : {}),
+  });
 }
