@@ -134,6 +134,16 @@ describe("Chat UI & ConversationSidebar components (FR-CHAT-002, 003, 005, 006, 
     expect(screen.getByTestId("tool-card-createTask").getAttribute("data-status")).toBe("success");
   });
 
+  it("does not render an empty assistant bubble when an assistant message has no visible parts (regression)", () => {
+    const messages: UIMessage[] = [
+      { id: "u1", role: "user", parts: [{ type: "text", text: "Hello" }] },
+      { id: "a-empty", role: "assistant", parts: [{ type: "step-start" } as never] },
+    ];
+
+    render(<MessageList messages={messages} isBusy={false} />);
+    expect(screen.queryByText("AgentFlow")).toBeNull();
+  });
+
   it("shows AI-unavailable state and disables input when AI is not configured (FR-UI-009)", () => {
     render(<ChatPanel availabilityOverride={{ available: false }} />);
 

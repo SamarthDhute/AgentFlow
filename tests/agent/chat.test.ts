@@ -6,6 +6,7 @@ import { buildSystemPrompt } from "@/agent/prompts";
 import {
   createAgentUIMessageResponse,
   FRIENDLY_AI_ERROR_MESSAGE,
+  FRIENDLY_TIMEOUT_ERROR_MESSAGE,
   runChatAgent,
   trimChatHistory,
 } from "@/agent/run-agent";
@@ -192,5 +193,31 @@ describe("Phase 2 Agent & Streaming Chat (FR-AGENT-001, 008, 011, 012, 013)", ()
     const bodyText = await streamResponse.text();
     expect(bodyText).toContain(FRIENDLY_AI_ERROR_MESSAGE);
     expect(bodyText).not.toContain("RAW_PROVIDER_SECRET_ERROR_BODY_401");
+  });
+
+  it("emits a friendly timeout error chunk when the server timeout fires (regression)", async () => {
+    const slowModel = new MockLanguageModelV4({
+      doStream: async ({ abortSignal }) =>
+        new Promise((_, reject) => {
+          abortSignal?.addEventListener("abort", () => {
+            reject(new DOMException("Timed out", "TimeoutError"));
+          });
+        }),
+    });
+
+    const { result, maxSteps, timeoutSignal } = await runChatAgent({
+      userId: V1_DEFAULT_USER_ID,
+      messages: [makeUserMessage("u-timeout", "Hello")],
+      modelOverride: slowModel,
+      maxRetries: 0,
+      timeoutMs: 25,
+      envOverride: parseEnv({}),
+    });
+
+    const streamResponse = createAgentUIMessageResponse(result, maxSteps, "req-timeout", {
+      timeoutSignal,
+    });
+    const bodyText = await streamResponse.text();
+    expect(bodyText).toContain(FRIENDLY_TIMEOUT_ERROR_MESSAGE);
   });
 });

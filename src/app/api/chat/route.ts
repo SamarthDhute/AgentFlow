@@ -13,7 +13,7 @@ import { logger } from "@/lib/logger";
 import { conversationService, toUIMessages } from "@/services/conversation.service";
 import { chatRequestSchema } from "@/validation/chat.schema";
 
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 export const GET = handleRoute(async () => {
   return NextResponse.json(getAiAvailability(), { status: 200 });
@@ -42,7 +42,7 @@ export const POST = handleRoute(async (request, ctx) => {
   const persistedMessages = toUIMessages(detail.messages);
 
   try {
-    const { result, maxSteps } = await runChatAgent({
+    const { result, maxSteps, timeoutSignal } = await runChatAgent({
       userId,
       conversationId: conversation.id,
       messages: persistedMessages,
@@ -53,6 +53,8 @@ export const POST = handleRoute(async (request, ctx) => {
     return createAgentUIMessageResponse(result, maxSteps, ctx.requestId, {
       conversationId: conversation.id,
       originalMessages: persistedMessages,
+      timeoutSignal,
+      clientAbortSignal: request.signal,
       onAssistantFinish: async (responseMessage) => {
         await conversationService.appendMessage(
           userId,

@@ -20,9 +20,12 @@ import { createAgentModel } from "./model";
 import { buildSystemPrompt } from "./prompts";
 import { buildTaskTools, type TaskToolSet } from "./tools";
 
-const DEFAULT_TIMEOUT_MS = 30_000;
+const DEFAULT_TIMEOUT_MS = 60_000;
+const DEFAULT_MAX_RETRIES = 1;
 export const FRIENDLY_AI_ERROR_MESSAGE =
   "AI assistant is currently unavailable. Please try again. Manual task management still works.";
+export const FRIENDLY_TIMEOUT_ERROR_MESSAGE =
+  "The AI assistant took too long to respond. Please click Retry or try again in a moment.";
 
 export interface RunChatAgentOptions {
   userId: string;
@@ -42,6 +45,8 @@ export interface RunChatAgentOptions {
 export interface AgentResponseStreamOptions {
   conversationId?: string;
   originalMessages?: UIMessage[];
+  timeoutSignal?: AbortSignal;
+  clientAbortSignal?: AbortSignal;
   onAssistantFinish?: (responseMessage: UIMessage, meta: { isAborted: boolean }) => Promise<void> | void;
 }
 
@@ -101,7 +106,7 @@ export async function runChatAgent(options: RunChatAgentOptions) {
     tools,
     stopWhen: isStepCount(maxSteps),
     maxOutputTokens: env.MAX_OUTPUT_TOKENS,
-    maxRetries: options.maxRetries,
+    maxRetries: options.maxRetries ?? DEFAULT_MAX_RETRIES,
     abortSignal: combinedSignal,
     onStepFinish: options.onStepFinish,
     onError: ({ error }) => {
@@ -126,6 +131,7 @@ export async function runChatAgent(options: RunChatAgentOptions) {
   return {
     result,
     maxSteps,
+    timeoutSignal,
   };
 }
 
@@ -138,12 +144,15 @@ export function createAgentUIMessageResponse(
   const stream = createUIMessageStream({
     originalMessages: streamOptions.originalMessages,
     async execute({ writer }) {
+      let emittedStreamError = false;
+
       writer.merge(
         toUIMessageStream({
           stream: result.stream,
           sendStart: true,
           sendFinish: false,
           onError: (error) => {
+            emittedStreamError = true;
             logger.error("Chat stream error", { requestId, error });
             return FRIENDLY_AI_ERROR_MESSAGE;
           },
@@ -161,7 +170,19 @@ export function createAgentUIMessageResponse(
           writer.write({ type: "text-end", id: partId });
         }
       } catch {
-        // Stream failed or was aborted; error was already logged via onError.
+        // Check below whether a server timeout caused the abort
+      }
+
+      if (
+        !emittedStreamError &&
+        streamOptions.timeoutSignal?.aborted &&
+        !streamOptions.clientAbortSignal?.aborted
+      ) {
+        logger.warn("LLM request timed out", {
+          requestId,
+          conversationId: streamOptions.conversationId,
+        });
+        writer.write({ type: "error", errorText: FRIENDLY_TIMEOUT_ERROR_MESSAGE });
       }
 
       writer.write({ type: "finish" });

@@ -54,6 +54,13 @@ export function MessageList({
     <div className="flex-1 space-y-3 overflow-y-auto p-3.5 sm:p-4" aria-label="Chat messages">
       {messages.map((message) => {
         const isUser = message.role === "user";
+        const hasVisibleContent = message.parts.some(
+          (part) => (part.type === "text" && part.text.trim().length > 0) || isToolUIPart(part),
+        );
+
+        if (!isUser && !hasVisibleContent) {
+          return null;
+        }
 
         return (
           <div
