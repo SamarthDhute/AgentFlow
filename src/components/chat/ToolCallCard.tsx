@@ -114,7 +114,7 @@ export function ToolCallCard({ toolName, part }: ToolCallCardProps) {
     <div
       data-testid={`tool-card-${toolName}`}
       data-status={status}
-      className="my-1.5 rounded-lg border border-slate-200 bg-white p-2.5 text-xs text-slate-800 shadow-2xs"
+      className="animate-content-settle my-1.5 rounded-lg border border-slate-200 bg-white p-2.5 text-xs text-slate-800 shadow-2xs transition-opacity duration-200"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-mono text-[11px] font-semibold text-slate-900">{toolName}</span>
@@ -125,7 +125,14 @@ export function ToolCallCard({ toolName, part }: ToolCallCardProps) {
         </span>
       </div>
 
-      <p className="mt-1 text-xs text-slate-600">{summary}</p>
+      {status === "running" ? (
+        <div className="mt-1.5 space-y-1.5">
+          <p className="animate-shimmer-text text-xs font-medium">{summary}</p>
+          <div aria-hidden="true" className="animate-shimmer-bar h-2 w-2/3 rounded" />
+        </div>
+      ) : (
+        <p className="animate-content-settle mt-1 text-xs text-slate-600">{summary}</p>
+      )}
 
       <details className="mt-1.5">
         <summary className="cursor-pointer select-none text-[11px] font-medium text-slate-500 hover:text-slate-700">

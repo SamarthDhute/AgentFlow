@@ -317,4 +317,83 @@ describe("Chat UI & ConversationSidebar components (FR-CHAT-002, 003, 005, 006, 
     fireEvent.click(screen.getByRole("button", { name: "Details" }));
     expect(screen.getByText(/"search": "milk"/)).toBeTruthy();
   });
+
+  it("renders inline markdown bold and code safely in assistant messages without literal **", () => {
+    const messages: UIMessage[] = [
+      {
+        id: "m-md-1",
+        role: "assistant",
+        parts: [
+          {
+            type: "text",
+            text: 'Task "**om ke sath pizza**" ko delete karne ke liye `deleteTask` ready hai.',
+          },
+        ],
+      },
+    ];
+
+    render(<MessageList messages={messages} isBusy={false} />);
+    const bold = screen.getByText("om ke sath pizza");
+    expect(bold.tagName).toBe("STRONG");
+    const code = screen.getByText("deleteTask");
+    expect(code.tagName).toBe("CODE");
+    expect(screen.queryByText(/\*\*/)).toBeNull();
+  });
+
+  it("auto-scrolls down on new instructions, shows stepped GeneratingIndicator, and pins new chat at top of sidebar", () => {
+    const initialMessages: UIMessage[] = [
+      { id: "u1", role: "user", parts: [{ type: "text", text: "First prompt" }] },
+    ];
+    const { rerender } = render(<MessageList messages={initialMessages} isBusy={true} />);
+    expect(screen.getByTestId("generating-indicator")).toBeTruthy();
+    expect(screen.getByText("Analyzing request...")).toBeTruthy();
+
+    const chatBox = screen.getByLabelText("Chat messages");
+    const scrollToSpy = vi.fn();
+    chatBox.scrollTo = scrollToSpy;
+
+    rerender(
+      <MessageList
+        messages={[
+          ...initialMessages,
+          {
+            id: "a1",
+            role: "assistant",
+            parts: [
+              {
+                type: "tool-getAllTasks",
+                toolCallId: "tc-run",
+                state: "input-available",
+                input: {},
+              } as unknown as UIMessage["parts"][number],
+            ],
+          },
+        ]}
+        isBusy={true}
+      />,
+    );
+    expect(scrollToSpy).toHaveBeenCalled();
+    expect(screen.getByText("Fetching tasks...")).toBeTruthy();
+
+    render(
+      <ConversationSidebar
+        conversations={[
+          {
+            id: "c1",
+            userId: "u1",
+            title: "Older chat",
+            createdAt: "2026-12-16T08:00:00.000Z",
+            updatedAt: "2026-12-16T08:05:00.000Z",
+          },
+        ]}
+        activeId={null}
+        onSelect={vi.fn()}
+        onNew={vi.fn()}
+        onRename={vi.fn().mockResolvedValue(undefined)}
+        onDelete={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+    const items = screen.getAllByRole("listitem");
+    expect(items[0]?.getAttribute("data-testid")).toBe("new-chat-top-item");
+  });
 });

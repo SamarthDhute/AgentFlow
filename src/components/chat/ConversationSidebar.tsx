@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import type { ConversationSummaryDto } from "./conversation-api";
@@ -28,6 +28,14 @@ export function ConversationSidebar({
   const [renameValue, setRenameValue] = useState("");
   const [deletingTarget, setDeletingTarget] = useState<ConversationSummaryDto | null>(null);
   const [isMutating, setIsMutating] = useState(false);
+  const listRef = useRef<HTMLUListElement>(null);
+
+  const topConversationId = conversations[0]?.id ?? null;
+  useEffect(() => {
+    if (listRef.current) {
+      listRef.current.scrollTop = 0;
+    }
+  }, [activeId, topConversationId]);
 
   async function handleRenameSubmit(event: FormEvent<HTMLFormElement>, id: string) {
     event.preventDefault();
@@ -73,7 +81,16 @@ export function ConversationSidebar({
       ) : conversations.length === 0 ? (
         <p className="mt-2 text-xs text-slate-500">No saved conversations yet.</p>
       ) : (
-        <ul className="mt-2 flex max-h-36 flex-col gap-1 overflow-y-auto pr-0.5">
+        <ul ref={listRef} className="mt-2 flex max-h-36 flex-col gap-1 overflow-y-auto pr-0.5">
+          {activeId === null ? (
+            <li
+              data-testid="new-chat-top-item"
+              className="flex items-center justify-between gap-1.5 rounded-lg bg-slate-900 px-2 py-1.5 text-xs font-medium text-white"
+            >
+              <span className="truncate">New chat</span>
+              <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px]">Active</span>
+            </li>
+          ) : null}
           {conversations.map((conv) => {
             const isActive = conv.id === activeId;
             const displayTitle = conv.title?.trim() || "New conversation";

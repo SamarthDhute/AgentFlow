@@ -122,12 +122,19 @@ export function ChatPanel({ availabilityOverride }: ChatPanelProps) {
           const response = await fetch(inputUrl, init);
           const serverConvId = response.headers.get("x-conversation-id");
           if (serverConvId) {
+            const storedId =
+              typeof window !== "undefined"
+                ? window.localStorage.getItem(ACTIVE_CONVERSATION_STORAGE_KEY)
+                : null;
             setActiveConversation(serverConvId);
+            if (serverConvId !== storedId) {
+              void mutateConversations();
+            }
           }
           return response;
         },
       }),
-    [setActiveConversation],
+    [mutateConversations, setActiveConversation],
   );
 
   const loadTrace = useCallback(async (conversationId: string | null) => {
@@ -368,6 +375,14 @@ export function ChatPanel({ availabilityOverride }: ChatPanelProps) {
         </div>
 
         <div className="flex items-center gap-1.5">
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={handleNewChat}
+            aria-label="Start new chat"
+          >
+            + New
+          </Button>
           <Button
             size="sm"
             variant="ghost"
