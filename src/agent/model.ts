@@ -35,6 +35,25 @@ export function resolveModelConfig(env: AppEnv = getEnv()): ResolvedModelConfig 
   throw new ModelUnavailableError();
 }
 
+export interface AiAvailability {
+  available: boolean;
+  provider?: "google" | "anthropic" | "openai";
+  modelId?: string;
+}
+
+export function getAiAvailability(env: AppEnv = getEnv()): AiAvailability {
+  try {
+    const config = resolveModelConfig(env);
+    return {
+      available: true,
+      provider: config.provider,
+      modelId: config.modelId,
+    };
+  } catch {
+    return { available: false };
+  }
+}
+
 export function createAgentModel(env: AppEnv = getEnv()): LanguageModel {
   const config = resolveModelConfig(env);
 

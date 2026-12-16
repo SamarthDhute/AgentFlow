@@ -1,9 +1,9 @@
-import { TasksPanel } from "@/components/tasks/TasksPanel";
+import { SplitWorkspace } from "@/components/ui/SplitWorkspace";
 
 export default function HomePage() {
   return (
-    <main className="mx-auto min-h-screen w-full max-w-4xl px-3 py-5 sm:px-6 sm:py-8">
-      <TasksPanel />
+    <main className="min-h-screen w-full">
+      <SplitWorkspace />
     </main>
   );
 }

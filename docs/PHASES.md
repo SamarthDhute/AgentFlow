@@ -139,14 +139,14 @@ Pick items from SRS section 4.9 (FR-EXT). Each chosen item needs a schema migrat
 **Goal:** manage tasks by chatting in the real UI.
 **Covers:** FR-UI-008, FR-UI-009, FR-CHAT-001 to 003, 006, 008, FR-AGENT-009.
 
-- [ ] Split layout: TasksPanel and ChatPanel (tabs on mobile)
-- [ ] `useChat` integration: streaming text, stop button, retry on error
-- [ ] Stopping a response does not undo changes already made, and the UI shows which tool calls completed (FR-CHAT-008)
-- [ ] ToolCallCard for each tool call (name, arguments, status, result summary)
-- [ ] Auto-refresh of the tasks panel after a successful mutating tool call
-- [ ] AI-unavailable state in the chat panel (FR-UI-009); the tasks panel keeps working
-- [ ] Hinglish check: test prompts in English and Hinglish
-- [ ] Component tests for message, tool-call and unavailable-state rendering
+- [x] Split layout: TasksPanel and ChatPanel (tabs on mobile)
+- [x] `useChat` integration: streaming text, stop button, retry on error
+- [x] Stopping a response does not undo changes already made, and the UI shows which tool calls completed (FR-CHAT-008)
+- [x] ToolCallCard for each tool call (name, arguments, status, result summary)
+- [x] Auto-refresh of the tasks panel after a successful mutating tool call
+- [x] AI-unavailable state in the chat panel (FR-UI-009); the tasks panel keeps working
+- [x] Hinglish check: test prompts in English and Hinglish
+- [x] Component tests for message, tool-call and unavailable-state rendering
 
 **Done when:** typing "kal 5 baje milk lana add kar" in chat shows a tool card, and the new task appears in the tasks panel without a manual refresh, with the time shown as 5:00 PM; with the key removed, the chat panel shows the unavailable state and the tasks panel still works; errors show friendly messages.
 

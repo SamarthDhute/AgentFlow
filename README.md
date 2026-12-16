@@ -77,6 +77,7 @@ Visit `http://localhost:3000` and check `http://localhost:3000/api/health`.
 | `pg` | `8.23.1` |
 | `swr` | `2.5.1` |
 | `vitest` / `@vitest/coverage-v8` | `5.1.2` |
+| `@testing-library/react` / `jsdom` | `16.3.3` / `31.3.0` |
 | `eslint` / `eslint-config-next` | `9.39.5` / `16.5.1` |
 | `prettier` / `eslint-config-prettier` | `3.10.3` / `10.2.0` |
 | `dotenv` | `18.0.10` |

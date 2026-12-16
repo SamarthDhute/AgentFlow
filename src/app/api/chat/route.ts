@@ -1,3 +1,5 @@
+import { NextResponse } from "next/server";
+import { getAiAvailability } from "@/agent/model";
 import {
   createAgentUIMessageResponse,
   FRIENDLY_AI_ERROR_MESSAGE,
@@ -10,6 +12,10 @@ import { logger } from "@/lib/logger";
 import { chatRequestSchema } from "@/validation/chat.schema";
 
 export const maxDuration = 30;
+
+export const GET = handleRoute(async () => {
+  return NextResponse.json(getAiAvailability(), { status: 200 });
+});
 
 export const POST = handleRoute(async (request, ctx) => {
   const userId = getCurrentUserId();

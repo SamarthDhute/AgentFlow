@@ -108,6 +108,10 @@ Marks a task as completed. Idempotent: repeating on an already-completed task su
 
 ## Chat
 
+### `GET /api/chat`
+Returns whether the server AI provider is configured (`FR-UI-009`). Never exposes API keys.
+- **200 OK**: `{ "available": true, "provider": "google", "modelId": "gemini-3.8-flash" }` or `{ "available": false }`.
+
 ### `POST /api/chat`
 Streams an assistant response using the Vercel AI SDK UI message stream (`FR-AGENT-001`).
 

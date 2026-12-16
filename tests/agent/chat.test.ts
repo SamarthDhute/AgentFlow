@@ -9,7 +9,7 @@ import {
   runChatAgent,
   trimChatHistory,
 } from "@/agent/run-agent";
-import { POST as chatPostRoute } from "@/app/api/chat/route";
+import { GET as chatGetRoute, POST as chatPostRoute } from "@/app/api/chat/route";
 import { V1_DEFAULT_USER_ID } from "@/lib/current-user";
 import { parseEnv, resetEnvCache } from "@/lib/env";
 import { ModelUnavailableError } from "@/lib/errors";
@@ -149,6 +149,27 @@ describe("Phase 2 Agent & Streaming Chat (FR-AGENT-001, 008, 011, 012, 013)", ()
     const body = await response.json();
     expect(body.error.code).toBe("MODEL_UNAVAILABLE");
     expect(body.error.message).toContain("unavailable");
+
+    const statusResponse = await chatGetRoute(new Request("http://localhost:3000/api/chat"));
+    expect(statusResponse.status).toBe(200);
+    expect(await statusResponse.json()).toEqual({ available: false });
+  });
+
+  it("returns available: true on GET /api/chat without leaking API key (FR-UI-009)", async () => {
+    vi.stubEnv("AI_PROVIDER", "google");
+    vi.stubEnv("AI_MODEL", "gemini-3.8-flash");
+    vi.stubEnv("GEMINI_API_KEY", "super-secret-gemini-key");
+    resetEnvCache();
+
+    const response = await chatGetRoute(new Request("http://localhost:3000/api/chat"));
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body).toEqual({
+      available: true,
+      provider: "google",
+      modelId: "gemini-3.8-flash",
+    });
+    expect(JSON.stringify(body)).not.toContain("super-secret-gemini-key");
   });
 
   it("masks internal provider error details in stream errors (FR-AGENT-011)", async () => {
