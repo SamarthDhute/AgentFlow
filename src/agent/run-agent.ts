@@ -1,23 +1,40 @@
-import { convertToModelMessages, streamText, type LanguageModel, type UIMessage } from "ai";
+import {
+  convertToModelMessages,
+  createUIMessageStream,
+  createUIMessageStreamResponse,
+  isStepCount,
+  streamText,
+  toUIMessageStream,
+  type LanguageModel,
+  type StepResult,
+  type UIMessage,
+} from "ai";
 import { getAppTimezone } from "@/lib/dates";
 import { getEnv, type AppEnv } from "@/lib/env";
 import { logger } from "@/lib/logger";
+import type { TaskService } from "@/services/task.service";
+import type { AgentContext } from "./context";
 import { createAgentModel } from "./model";
 import { buildSystemPrompt } from "./prompts";
+import { buildTaskTools, type TaskToolSet } from "./tools";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 export const FRIENDLY_AI_ERROR_MESSAGE =
   "AI assistant is currently unavailable. Please try again. Manual task management still works.";
 
 export interface RunChatAgentOptions {
+  userId: string;
+  conversationId?: string;
   messages: UIMessage[];
   requestId?: string;
   modelOverride?: LanguageModel;
   envOverride?: AppEnv;
+  serviceOverride?: TaskService;
   abortSignal?: AbortSignal;
   now?: Date;
   timeoutMs?: number;
   maxRetries?: number;
+  onStepFinish?: (step: StepResult<TaskToolSet>) => Promise<void> | void;
 }
 
 export function trimChatHistory(messages: UIMessage[], maxMessages: number): UIMessage[] {
@@ -27,12 +44,43 @@ export function trimChatHistory(messages: UIMessage[], maxMessages: number): UIM
   return messages.slice(-maxMessages);
 }
 
+export function formatStepLimitMessage(
+  steps: ReadonlyArray<StepResult<TaskToolSet>>,
+  maxSteps: number,
+): string {
+  const completedActions: string[] = [];
+
+  for (const step of steps) {
+    for (const toolResult of step.toolResults) {
+      const output = toolResult.output as { ok?: boolean } | undefined;
+      if (output && output.ok === true) {
+        completedActions.push(toolResult.toolName);
+      }
+    }
+  }
+
+  if (completedActions.length === 0) {
+    return `I stopped after reaching the maximum step limit (${maxSteps} steps). No task changes were completed.`;
+  }
+
+  return `I stopped after reaching the maximum step limit (${maxSteps} steps). Completed tool calls so far: ${completedActions.join(", ")}.`;
+}
+
 export async function runChatAgent(options: RunChatAgentOptions) {
   const env = options.envOverride ?? getEnv();
   const model = options.modelOverride ?? createAgentModel(env);
   const now = options.now ?? new Date();
   const timezone = env.APP_TIMEZONE || getAppTimezone();
+  const maxSteps = env.MAX_AGENT_STEPS;
 
+  const ctx: AgentContext = {
+    userId: options.userId,
+    conversationId: options.conversationId,
+    now,
+    timezone,
+  };
+
+  const tools = buildTaskTools(ctx, options.serviceOverride);
   const trimmedMessages = trimChatHistory(options.messages, env.MAX_HISTORY_MESSAGES);
   const modelMessages = await convertToModelMessages(trimmedMessages);
 
@@ -41,28 +89,76 @@ export async function runChatAgent(options: RunChatAgentOptions) {
     ? AbortSignal.any([options.abortSignal, timeoutSignal])
     : timeoutSignal;
 
-  return streamText({
+  const result = streamText({
     model,
     instructions: buildSystemPrompt({ now, timezone }),
     messages: modelMessages,
+    tools,
+    stopWhen: isStepCount(maxSteps),
     maxOutputTokens: env.MAX_OUTPUT_TOKENS,
     maxRetries: options.maxRetries,
     abortSignal: combinedSignal,
+    onStepFinish: options.onStepFinish,
     onError: ({ error }) => {
       logger.error("LLM streaming error", {
         requestId: options.requestId,
         error,
       });
     },
-    onFinish: ({ usage, finishReason }) => {
+    onFinish: ({ usage, finishReason, steps }) => {
       logger.info("LLM response finished", {
         requestId: options.requestId,
         finishReason,
+        steps: steps.length,
         inputTokens: usage.inputTokens,
         outputTokens: usage.outputTokens,
         totalTokens: usage.totalTokens,
       });
     },
   });
+
+  return {
+    result,
+    maxSteps,
+  };
 }
 
+export function createAgentUIMessageResponse(
+  result: Awaited<ReturnType<typeof runChatAgent>>["result"],
+  maxSteps: number,
+  requestId?: string,
+): Response {
+  const stream = createUIMessageStream({
+    async execute({ writer }) {
+      writer.merge(
+        toUIMessageStream({
+          stream: result.stream,
+          sendStart: true,
+          sendFinish: false,
+          onError: (error) => {
+            logger.error("Chat stream error", { requestId, error });
+            return FRIENDLY_AI_ERROR_MESSAGE;
+          },
+        }),
+      );
+
+      try {
+        const stoppedBy = await result.stoppedBy;
+        if (stoppedBy === "stop-condition") {
+          const steps = await result.steps;
+          const notice = formatStepLimitMessage(steps, maxSteps);
+          const partId = `step-limit-${crypto.randomUUID()}`;
+          writer.write({ type: "text-start", id: partId });
+          writer.write({ type: "text-delta", id: partId, delta: `\n\n${notice}` });
+          writer.write({ type: "text-end", id: partId });
+        }
+      } catch {
+        // Stream failed or was aborted; error was already logged via onError.
+      }
+
+      writer.write({ type: "finish" });
+    },
+  });
+
+  return createUIMessageStreamResponse({ stream });
+}

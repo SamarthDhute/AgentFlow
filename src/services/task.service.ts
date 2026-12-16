@@ -164,4 +164,6 @@ export function createTaskService(
   };
 }
 
+export type TaskService = ReturnType<typeof createTaskService>;
+
 export const taskService = createTaskService();

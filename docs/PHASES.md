@@ -119,16 +119,16 @@ Pick items from SRS section 4.9 (FR-EXT). Each chosen item needs a schema migrat
 **Goal:** the model selects and executes tools, and you can watch every step.
 **Covers:** FR-AGENT-002 to 007, 014, 015, FR-TOOL-001 to 003, 005, FR-SAFE-006.
 
-- [ ] `agent/result.ts` (envelope helpers) and `agent/context.ts`
-- [ ] Seven tools in `agent/tools/*` built by `buildTaskTools(ctx)`; `userId` is injected and never in a schema; no bulk tools
-- [ ] `deleteTask` temporarily returns `confirmation_required` without deleting (the full flow comes in Phase 6)
-- [ ] Argument validation before execution; invalid arguments return `ok: false` (FR-SAFE-006)
-- [ ] Tool descriptions written for the model (when to use, argument meaning, date format)
-- [ ] System prompt rules: relative dates (aaj, kal, parso), 12-hour times in replies, the 11:59 PM rule, AM or PM ambiguity, never claim success without `ok: true`
-- [ ] Step limit through `MAX_AGENT_STEPS`
-- [ ] `scripts/agent-cli.ts`: run a prompt in the terminal and print every step (model text, tool name, arguments, result, final answer)
-- [ ] Tests: each tool through `execute`; mocked-model scenarios for a single tool, two sequential tools, parallel tools, a tool error and the step limit
-- [ ] Tests that exactly seven tools exist, that no tool schema contains `userId`, and that no tool imports repositories
+- [x] `agent/result.ts` (envelope helpers) and `agent/context.ts`
+- [x] Seven tools in `agent/tools/*` built by `buildTaskTools(ctx)`; `userId` is injected and never in a schema; no bulk tools
+- [x] `deleteTask` temporarily returns `confirmation_required` without deleting (the full flow comes in Phase 6)
+- [x] Argument validation before execution; invalid arguments return `ok: false` (FR-SAFE-006)
+- [x] Tool descriptions written for the model (when to use, argument meaning, date format)
+- [x] System prompt rules: relative dates (aaj, kal, parso), 12-hour times in replies, the 11:59 PM rule, AM or PM ambiguity, never claim success without `ok: true`
+- [x] Step limit through `MAX_AGENT_STEPS`
+- [x] `scripts/agent-cli.ts`: run a prompt in the terminal and print every step (model text, tool name, arguments, result, final answer)
+- [x] Tests: each tool through `execute`; mocked-model scenarios for a single tool, two sequential tools, parallel tools, a tool error and the step limit
+- [x] Tests that exactly seven tools exist, that no tool schema contains `userId`, and that no tool imports repositories
 
 **Done when:** from the CLI, "add task buy milk tomorrow 5pm" creates a task and prints the full tool trace; "complete the milk task" finds it by search and then completes it; all deterministic tests pass.
 

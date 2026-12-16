@@ -1,4 +1,8 @@
-import { FRIENDLY_AI_ERROR_MESSAGE, runChatAgent } from "@/agent/run-agent";
+import {
+  createAgentUIMessageResponse,
+  FRIENDLY_AI_ERROR_MESSAGE,
+  runChatAgent,
+} from "@/agent/run-agent";
 import { getCurrentUserId } from "@/lib/current-user";
 import { AppError, ModelUnavailableError } from "@/lib/errors";
 import { handleRoute, parseJsonBody } from "@/lib/http";
@@ -8,28 +12,21 @@ import { chatRequestSchema } from "@/validation/chat.schema";
 export const maxDuration = 30;
 
 export const POST = handleRoute(async (request, ctx) => {
-  // Keep user resolution at route boundary from Phase 2 onward (FR-AGENT-007)
-  getCurrentUserId();
+  const userId = getCurrentUserId();
 
   const rawBody = await parseJsonBody(request);
   const parsed = chatRequestSchema.parse(rawBody);
 
   try {
-    const result = await runChatAgent({
+    const { result, maxSteps } = await runChatAgent({
+      userId,
+      conversationId: parsed.conversationId,
       messages: parsed.messages,
       requestId: ctx.requestId,
       abortSignal: request.signal,
     });
 
-    return result.toUIMessageStreamResponse({
-      onError: (error) => {
-        logger.error("Chat stream error", {
-          requestId: ctx.requestId,
-          error,
-        });
-        return FRIENDLY_AI_ERROR_MESSAGE;
-      },
-    });
+    return createAgentUIMessageResponse(result, maxSteps, ctx.requestId);
   } catch (error) {
     if (error instanceof AppError) {
       throw error;
@@ -41,4 +38,3 @@ export const POST = handleRoute(async (request, ctx) => {
     throw new ModelUnavailableError(FRIENDLY_AI_ERROR_MESSAGE);
   }
 });
-

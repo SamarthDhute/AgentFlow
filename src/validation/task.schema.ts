@@ -43,23 +43,25 @@ export const createTaskSchema = z.object({
 export type CreateTaskInput = z.input<typeof createTaskSchema>;
 export type ParsedCreateTaskInput = z.infer<typeof createTaskSchema>;
 
+export const updateTaskFieldsShape = {
+  title: z
+    .string()
+    .trim()
+    .min(1, "Title cannot be empty.")
+    .max(200, "Title must be at most 200 characters.")
+    .optional(),
+  description: z
+    .string()
+    .max(2000, "Description must be at most 2000 characters.")
+    .nullable()
+    .optional(),
+  dueDate: isoDueDateSchema.nullable().optional(),
+  priority: taskPrioritySchema.optional(),
+  completed: z.boolean().optional(),
+};
+
 export const updateTaskSchema = z
-  .object({
-    title: z
-      .string()
-      .trim()
-      .min(1, "Title cannot be empty.")
-      .max(200, "Title must be at most 200 characters.")
-      .optional(),
-    description: z
-      .string()
-      .max(2000, "Description must be at most 2000 characters.")
-      .nullable()
-      .optional(),
-    dueDate: isoDueDateSchema.nullable().optional(),
-    priority: taskPrioritySchema.optional(),
-    completed: z.boolean().optional(),
-  })
+  .object(updateTaskFieldsShape)
   .refine((data) => Object.values(data).some((value) => value !== undefined), {
     message: "At least one field must be provided to update.",
   });

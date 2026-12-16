@@ -3,8 +3,14 @@ import { MockLanguageModelV4 } from "ai/test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAgentModel, resolveModelConfig } from "@/agent/model";
 import { buildSystemPrompt } from "@/agent/prompts";
-import { FRIENDLY_AI_ERROR_MESSAGE, runChatAgent, trimChatHistory } from "@/agent/run-agent";
+import {
+  createAgentUIMessageResponse,
+  FRIENDLY_AI_ERROR_MESSAGE,
+  runChatAgent,
+  trimChatHistory,
+} from "@/agent/run-agent";
 import { POST as chatPostRoute } from "@/app/api/chat/route";
+import { V1_DEFAULT_USER_ID } from "@/lib/current-user";
 import { parseEnv, resetEnvCache } from "@/lib/env";
 import { ModelUnavailableError } from "@/lib/errors";
 
@@ -45,7 +51,7 @@ describe("Phase 2 Agent & Streaming Chat (FR-AGENT-001, 008, 011, 012, 013)", ()
     expect(() => resolveModelConfig(missingProviderEnv)).toThrow(ModelUnavailableError);
   });
 
-  it("includes current date, 12-hour time, and timezone in system prompt (FR-AGENT-006)", () => {
+  it("includes current date, 12-hour time, ISO date, and timezone in system prompt (FR-AGENT-006, FR-AGENT-014)", () => {
     const prompt = buildSystemPrompt({
       now: new Date("2026-12-18T11:30:00.000Z"), // 5:00 PM IST
       timezone: "Asia/Kolkata",
@@ -53,6 +59,8 @@ describe("Phase 2 Agent & Streaming Chat (FR-AGENT-001, 008, 011, 012, 013)", ()
     expect(prompt).toContain("Asia/Kolkata");
     expect(prompt).toContain("5:00 PM");
     expect(prompt).toContain("18 Dec 2026");
+    expect(prompt).toContain("2026-12-18");
+    expect(prompt).toContain("12-hour");
   });
 
   it("streams text from MockLanguageModelV4 and enforces MAX_OUTPUT_TOKENS & MAX_HISTORY_MESSAGES (FR-AGENT-001, FR-AGENT-012)", async () => {
@@ -100,7 +108,8 @@ describe("Phase 2 Agent & Streaming Chat (FR-AGENT-001, 008, 011, 012, 013)", ()
 
     expect(trimChatHistory(messages, 2).map((m) => m.id)).toEqual(["m2", "m3"]);
 
-    const result = await runChatAgent({
+    const { result } = await runChatAgent({
+      userId: V1_DEFAULT_USER_ID,
       messages,
       modelOverride: mockModel,
       envOverride: env,
@@ -114,7 +123,6 @@ describe("Phase 2 Agent & Streaming Chat (FR-AGENT-001, 008, 011, 012, 013)", ()
     expect(fullText).toBe("Namaste! Kaise madad karoon?");
     expect(mockModel.doStreamCalls).toHaveLength(1);
     expect(mockModel.doStreamCalls[0]?.maxOutputTokens).toBe(256);
-    // System/instructions + 2 trimmed user messages
     const promptMessages = mockModel.doStreamCalls[0]?.prompt ?? [];
     const userTurns = promptMessages.filter((m) => m.role === "user");
     expect(userTurns).toHaveLength(2);
@@ -150,20 +158,18 @@ describe("Phase 2 Agent & Streaming Chat (FR-AGENT-001, 008, 011, 012, 013)", ()
       },
     });
 
-    const result = await runChatAgent({
+    const { result, maxSteps } = await runChatAgent({
+      userId: V1_DEFAULT_USER_ID,
       messages: [makeUserMessage("u1", "Hello")],
       modelOverride: failingModel,
       maxRetries: 0,
       envOverride: parseEnv({}),
     });
 
-    const streamResponse = result.toUIMessageStreamResponse({
-      onError: () => FRIENDLY_AI_ERROR_MESSAGE,
-    });
+    const streamResponse = createAgentUIMessageResponse(result, maxSteps, "req-err-1");
 
     const bodyText = await streamResponse.text();
     expect(bodyText).toContain(FRIENDLY_AI_ERROR_MESSAGE);
     expect(bodyText).not.toContain("RAW_PROVIDER_SECRET_ERROR_BODY_401");
   });
 });
-
