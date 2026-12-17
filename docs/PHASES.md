@@ -200,11 +200,11 @@ Pick items from SRS section 4.9 (FR-EXT). Each chosen item needs a schema migrat
 **Goal:** speak to the assistant.
 **Covers:** FR-VOICE-001 to 004.
 
-- [ ] VoiceButton using the browser speech recognition API; language setting (`en-IN`, `hi-IN`)
-- [ ] The transcript goes to the input box; auto-send is a setting (default off)
-- [ ] Optional speak-back toggle with speech synthesis
-- [ ] Unsupported-browser fallback
-- [ ] Manual test notes for Hinglish accuracy in the README
+- [x] VoiceButton using the browser speech recognition API; language setting (`en-IN`, `hi-IN`)
+- [x] The transcript goes to the input box; auto-send is a setting (default off)
+- [x] Optional speak-back toggle with speech synthesis
+- [x] Unsupported-browser fallback
+- [x] Manual test notes for Hinglish accuracy in the README
 
 **Done when:** speaking a task instruction fills the chat input and works end to end in Chrome or Edge; unsupported browsers degrade gracefully.
 

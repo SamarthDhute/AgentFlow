@@ -83,3 +83,10 @@ Visit `http://localhost:3000` and check `http://localhost:3000/api/health`.
 | `prettier` / `eslint-config-prettier` | `3.10.3` / `10.2.0` |
 | `dotenv` | `18.0.10` |
 | `tsx` | `4.23.16` |
+
+## Voice Input & Hinglish Manual Testing Notes (`FR-VOICE-001`–`004`)
+
+- **Auto language detection (default `Auto`):** Records mic audio with `MediaRecorder` when AI is available and sends it to `POST /api/voice/transcribe` (`Gemini`), which auto-detects spoken `en-IN`, `hi-IN`, or `hinglish`, shows a `Detected:` badge, and matches `Speak replies` to the detected/reply language.
+- **Browser fallback:** If AI is unconfigured or `MediaRecorder` is unavailable, `Auto` falls back seamlessly to browser `SpeechRecognition` (`en-IN`) + text-based language detection; browsers without speech or audio APIs show a disabled mic button while text input works normally.
+- **Manual modes:** Selecting `en-IN` or `hi-IN` uses browser `SpeechRecognition` directly (no extra transcription API call).
+- **Recommended workflow:** Keep **Auto-send** off (default) so you can quickly verify transcripts before hitting **Send**. Toggle **Speak replies** to hear assistant responses read aloud via `SpeechSynthesis`.

@@ -24,6 +24,13 @@ import { ConversationSidebar } from "./ConversationSidebar";
 import { MessageInput } from "./MessageInput";
 import { MessageList } from "./MessageList";
 import { TracePanel, type TokenUsageSummary } from "./TracePanel";
+import {
+  resolveSpeechLanguageForReply,
+  speakAssistantReply,
+  stopSpeaking,
+  type DetectedVoiceLanguage,
+  type VoiceLanguageSetting,
+} from "./voice";
 
 export interface ChatAvailabilityStatus {
   available: boolean;
@@ -68,9 +75,16 @@ export function ChatPanel({ availabilityOverride }: ChatPanelProps) {
   const [traceError, setTraceError] = useState<string | null>(null);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
+  const [voiceLanguage, setVoiceLanguage] = useState<VoiceLanguageSetting>("auto");
+  const [detectedVoiceLanguage, setDetectedVoiceLanguage] = useState<DetectedVoiceLanguage | null>(
+    null,
+  );
+  const [autoSendVoice, setAutoSendVoice] = useState(false);
+  const [speakReplies, setSpeakReplies] = useState(false);
 
   const hasInitializedRef = useRef(false);
   const refreshedToolCallIds = useRef<Set<string>>(new Set());
+  const lastSpokenMessageIdRef = useRef<string | null>(null);
 
   const { mutate } = useSWRConfig();
 
@@ -190,6 +204,8 @@ export function ChatPanel({ availabilityOverride }: ChatPanelProps) {
           }
         }
       }
+      const lastMsg = uiMessages[uiMessages.length - 1];
+      lastSpokenMessageIdRef.current = lastMsg?.id ?? null;
       setActiveConversation(id);
       setMessages(uiMessages);
       setWasStopped(false);
@@ -282,8 +298,34 @@ export function ChatPanel({ availabilityOverride }: ChatPanelProps) {
     }
   }, [messages, mutate]);
 
+  // FR-VOICE-003: Speak finished assistant replies aloud when speakReplies is enabled
+  useEffect(() => {
+    if (!speakReplies || status !== "ready") return;
+    const last = messages[messages.length - 1];
+    if (!last || last.role !== "assistant") return;
+    if (lastSpokenMessageIdRef.current === last.id) return;
+
+    const fullText = last.parts
+      .filter((part): part is Extract<UIMessage["parts"][number], { type: "text" }> => part.type === "text")
+      .map((part) => part.text)
+      .join(" ")
+      .trim();
+
+    if (!fullText) return;
+    lastSpokenMessageIdRef.current = last.id;
+    const speechLang = resolveSpeechLanguageForReply(
+      fullText,
+      voiceLanguage,
+      detectedVoiceLanguage,
+    );
+    speakAssistantReply(fullText, speechLang);
+  }, [detectedVoiceLanguage, messages, speakReplies, status, voiceLanguage]);
+
   function handleNewChat() {
     if (isBusy) stop();
+    stopSpeaking();
+    lastSpokenMessageIdRef.current = null;
+    setDetectedVoiceLanguage(null);
     setActiveConversation(null);
     setMessages([]);
     setTrace([]);
@@ -326,6 +368,7 @@ export function ChatPanel({ availabilityOverride }: ChatPanelProps) {
   function handleStop() {
     setWasStopped(true);
     stop();
+    stopSpeaking();
     void mutateConversations();
     if (traceOpen && activeConversationId) {
       void loadTrace(activeConversationId);
@@ -472,10 +515,27 @@ export function ChatPanel({ availabilityOverride }: ChatPanelProps) {
       <MessageInput
         value={input}
         onChange={setInput}
-        onSubmit={() => handleSend()}
+        onSubmit={(textOverride) => handleSend(textOverride)}
         onStop={handleStop}
         isBusy={isBusy}
         disabled={isAiUnavailable}
+        aiAvailable={!isAiUnavailable}
+        voiceLanguage={voiceLanguage}
+        onVoiceLanguageChange={(lang) => {
+          setVoiceLanguage(lang);
+          if (lang !== "auto") {
+            setDetectedVoiceLanguage(null);
+          }
+        }}
+        detectedVoiceLanguage={detectedVoiceLanguage}
+        onDetectedVoiceLanguageChange={setDetectedVoiceLanguage}
+        autoSendVoice={autoSendVoice}
+        onAutoSendVoiceChange={setAutoSendVoice}
+        speakReplies={speakReplies}
+        onSpeakRepliesChange={(enabled) => {
+          if (!enabled) stopSpeaking();
+          setSpeakReplies(enabled);
+        }}
       />
     </section>
   );

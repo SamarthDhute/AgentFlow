@@ -178,3 +178,13 @@ Cancels a pending destructive action without deleting the task, marks it `CANCEL
 - **200 OK**: `{ "confirmation": { ... } }`.
 - **404 Not Found**: confirmation missing or owned by another user.
 - **409 Conflict**: confirmation already resolved or expired.
+
+---
+
+## Voice (`FR-VOICE-001`–`004`)
+
+### `POST /api/voice/transcribe`
+Accepts a `multipart/form-data` audio recording (`audio` field, `<= 5 MB`) and uses the configured Gemini multimodal model to transcribe speech while auto-detecting spoken language (`en-IN`, `hi-IN`, or `hinglish`).
+- **200 OK**: `{ "transcript": "...", "detectedLanguage": "en-IN" | "hi-IN" | "hinglish", "speechLang": "en-IN" | "hi-IN" }`.
+- **400 Bad Request**: `VALIDATION_ERROR` for empty, missing, oversized, or non-audio payloads.
+- **503 Service Unavailable**: `MODEL_UNAVAILABLE` when AI is unconfigured or transcription fails.

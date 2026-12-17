@@ -15,20 +15,20 @@ const eslintConfig = [
   ...nextTypescript,
   {
     files: ["src/app/api/**/*.ts"],
-    ignores: ["src/app/api/chat/**/*.ts"],
+    ignores: ["src/app/api/chat/**/*.ts", "src/app/api/voice/**/*.ts"],
     rules: {
       "no-restricted-imports": restrict(
         ["@/repositories/*", "@/db/*", "@/agent/*", "../**/repositories/*", "../**/db/*", "../**/agent/*"],
-        "API routes may only import from services, validation, and lib (agent is allowed only in /api/chat).",
+        "API routes may only import from services, validation, and lib (agent is allowed only in /api/chat and /api/voice).",
       ),
     },
   },
   {
-    files: ["src/app/api/chat/**/*.ts"],
+    files: ["src/app/api/chat/**/*.ts", "src/app/api/voice/**/*.ts"],
     rules: {
       "no-restricted-imports": restrict(
         ["@/repositories/*", "@/db/*", "../**/repositories/*", "../**/db/*"],
-        "/api/chat may not import repositories or db directly.",
+        "/api/chat and /api/voice may not import repositories or db directly.",
       ),
     },
   },
